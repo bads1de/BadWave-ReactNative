@@ -1,7 +1,7 @@
 import React, { memo, useCallback } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Image } from "expo-image";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import Song from "@/types";
 import ItemOptionsMenu from "@/components/item/ItemOptionsMenu";

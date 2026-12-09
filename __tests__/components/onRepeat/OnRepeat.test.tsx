@@ -24,6 +24,9 @@ jest.mock("@/hooks/downloads/useDownloadedSongs", () => ({
     refresh: jest.fn(),
   })),
 }));
+jest.mock("@/hooks/common/useNetworkStatus", () => ({
+  useNetworkStatus: jest.fn(() => ({ isOnline: true })),
+}));
 
 jest.mock("expo-image", () => ({
   Image: "Image",
@@ -37,6 +40,8 @@ const mockUseIsPlaying = useIsPlaying as jest.MockedFunction<
 const mockUseOnRepeatStore = useOnRepeatStore as jest.MockedFunction<
   typeof useOnRepeatStore
 >;
+const { useDownloadedSongs } = require("@/hooks/downloads/useDownloadedSongs");
+const { useNetworkStatus } = require("@/hooks/common/useNetworkStatus");
 
 describe("OnRepeat", () => {
   // テスト用のモックデータ
@@ -104,6 +109,8 @@ describe("OnRepeat", () => {
     } as any);
 
     mockUseIsPlaying.mockReturnValue(false);
+    (TrackPlayer.isPlaying as jest.Mock).mockReturnValue(false);
+    useNetworkStatus.mockReturnValue({ isOnline: true });
 
     mockUseOnRepeatStore.mockImplementation((selector) => {
       const state = {
@@ -182,7 +189,7 @@ describe("OnRepeat", () => {
     });
 
     it("再生中に別の曲をタップすると現在の再生が一時停止される", async () => {
-      mockUseIsPlaying.mockReturnValue(true);
+      (TrackPlayer.isPlaying as jest.Mock).mockReturnValue(true);
 
       const { getByText } = render(<OnRepeat />);
 
@@ -192,6 +199,26 @@ describe("OnRepeat", () => {
       await waitFor(() => {
         expect(TrackPlayer.pause).toHaveBeenCalled();
       });
+    });
+
+    it("停止中に曲をタップしても TrackPlayer.pause は呼ばれない", async () => {
+      (TrackPlayer.isPlaying as jest.Mock).mockReturnValue(false);
+
+      const { getByText } = render(<OnRepeat />);
+
+      fireEvent.press(getByText("トップソング1"));
+
+      await waitFor(() => {
+        expect(mockOpenOnRepeatPlayer).toHaveBeenCalledWith(mockSongs, 0);
+      });
+      expect(TrackPlayer.pause).not.toHaveBeenCalled();
+    });
+
+    it("useIsPlaying フックおよび useDownloadedSongs を呼び出さない（過剰購読しない）", () => {
+      render(<OnRepeat />);
+
+      expect(mockUseIsPlaying).not.toHaveBeenCalled();
+      expect(useDownloadedSongs).not.toHaveBeenCalled();
     });
   });
 
@@ -246,7 +273,7 @@ describe("OnRepeat", () => {
         throw new Error("Pause failed");
       });
 
-      mockUseIsPlaying.mockReturnValue(true);
+      (TrackPlayer.isPlaying as jest.Mock).mockReturnValue(true);
 
       const { getByText } = render(<OnRepeat />);
 

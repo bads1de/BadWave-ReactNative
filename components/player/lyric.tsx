@@ -16,6 +16,8 @@ import {
   Platform,
   UIManager,
   LayoutChangeEvent,
+  AppState,
+  AppStateStatus,
 } from "react-native";
 
 import { Mic2, ChevronDown, ChevronUp } from "lucide-react-native";
@@ -141,37 +143,100 @@ const LyricLineItem = memo(
 
 LyricLineItem.displayName = "LyricLineItem";
 
-const LyricContent = memo(
+const PlainLyricsContent = memo(
   ({
     lyrics,
-    parsedLines,
     isExpanded,
-    hasLrc,
     toggleExpand,
     initialVisibleLines,
   }: {
     lyrics: string;
-    parsedLines: ParsedLine[];
     isExpanded: boolean;
-    hasLrc: boolean;
     toggleExpand: () => void;
     initialVisibleLines: number;
   }) => {
-    const { position } = useProgress(0.1);
+    const colors = useThemeStore((state) => state.colors);
+
+    const plainLines = useMemo(() => {
+      if (!lyrics) return [];
+      return lyrics.split("\n").filter((l) => l.trim() !== "");
+    }, [lyrics]);
+
+    return (
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        style={styles.plainScrollView}
+      >
+        <View style={styles.plainContainer}>
+          {plainLines
+            .slice(0, isExpanded ? undefined : initialVisibleLines)
+            .map((line, i) => (
+              <Text key={i} style={styles.plainText}>
+                {line}
+              </Text>
+            ))}
+        </View>
+        {plainLines.length > initialVisibleLines && (
+          <TouchableOpacity
+            onPress={toggleExpand}
+            style={styles.showMoreBtn}
+          >
+            <Text
+              style={[
+                styles.showMoreText,
+                { color: colors.primaryLight ?? colors.primary },
+              ]}
+            >
+              {isExpanded ? "Show less" : "Show more"}
+            </Text>
+          </TouchableOpacity>
+        )}
+      </ScrollView>
+    );
+  },
+);
+
+PlainLyricsContent.displayName = "PlainLyricsContent";
+
+const SyncedLyricsContent = memo(
+  ({
+    parsedLines,
+    isExpanded,
+  }: {
+    parsedLines: ParsedLine[];
+    isExpanded: boolean;
+  }) => {
+    const [appState, setAppState] = useState<AppStateStatus>(
+      AppState.currentState,
+    );
+
+    useEffect(() => {
+      const subscription = AppState.addEventListener(
+        "change",
+        (nextAppState) => {
+          setAppState(nextAppState);
+        },
+      );
+      return () => {
+        subscription.remove();
+      };
+    }, []);
+
+    // バックグラウンド再生時は更新頻度を落としてブリッジ・再レンダー負荷を抑える
+    const updateInterval = appState === "active" ? 0.1 : 5;
+    const { position } = useProgress(updateInterval);
+
     const scrollViewRef = useRef<ScrollView>(null);
-    const [lineCoords, setLineCoords] = useState<{ [key: number]: number }>({});
+    const lineCoordsRef = useRef<Record<number, number>>({});
+    const containerHeightRef = useRef(0);
+    const activeIndexRef = useRef(-1);
+    const hasInitialScrolledRef = useRef(false);
     const [containerHeight, setContainerHeight] = useState(0);
     const isUserScrolling = useRef(false);
     const scrollTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
     const colors = useThemeStore((state) => state.colors);
 
-    const plainLines = useMemo(() => {
-      if (hasLrc || !lyrics) return [];
-      return lyrics.split("\n").filter((l) => l.trim() !== "");
-    }, [lyrics, hasLrc]);
-
     const activeIndex = useMemo(() => {
-      if (!hasLrc) return -1;
       let index = -1;
       for (let i = 0; i < parsedLines.length; i++) {
         if (parsedLines[i].time <= position) {
@@ -181,26 +246,49 @@ const LyricContent = memo(
         }
       }
       return index;
-    }, [position, parsedLines, hasLrc]);
+    }, [position, parsedLines]);
+
+    useEffect(() => {
+      lineCoordsRef.current = {};
+      hasInitialScrolledRef.current = false;
+    }, [parsedLines]);
+
+    useEffect(() => {
+      containerHeightRef.current = containerHeight;
+    }, [containerHeight]);
+
+    useEffect(() => {
+      activeIndexRef.current = activeIndex;
+    }, [activeIndex]);
+
+    useEffect(() => {
+      return () => {
+        if (scrollTimeout.current) {
+          clearTimeout(scrollTimeout.current);
+          scrollTimeout.current = null;
+        }
+      };
+    }, []);
 
     useEffect(() => {
       if (
-        !hasLrc ||
         activeIndex === -1 ||
         isUserScrolling.current ||
         !scrollViewRef.current
-      )
+      ) {
         return;
+      }
 
-      const y = lineCoords[activeIndex];
+      const y = lineCoordsRef.current[activeIndex];
       if (y !== undefined && containerHeight > 0) {
         const targetY = y - containerHeight / 2 + 20;
         scrollViewRef.current.scrollTo({
           y: Math.max(0, targetY),
           animated: true,
         });
+        hasInitialScrolledRef.current = true;
       }
-    }, [activeIndex, containerHeight, hasLrc, lineCoords]);
+    }, [activeIndex, containerHeight]);
 
     const handleScrollBegin = useCallback(() => {
       isUserScrolling.current = true;
@@ -219,78 +307,54 @@ const LyricContent = memo(
     }, []);
 
     const handleLineLayout = useCallback((index: number, y: number) => {
-      setLineCoords((prev) => {
-        if (Math.abs((prev[index] || 0) - y) > 1) {
-          return { ...prev, [index]: y };
-        }
-        return prev;
-      });
+      lineCoordsRef.current[index] = y;
+
+      if (
+        !hasInitialScrolledRef.current &&
+        !isUserScrolling.current &&
+        scrollViewRef.current &&
+        containerHeightRef.current > 0 &&
+        index === activeIndexRef.current
+      ) {
+        const targetY = y - containerHeightRef.current / 2 + 20;
+        scrollViewRef.current.scrollTo({
+          y: Math.max(0, targetY),
+          animated: true,
+        });
+        hasInitialScrolledRef.current = true;
+      }
     }, []);
 
     return (
-      <>
-        {!hasLrc ? (
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            style={styles.plainScrollView}
-          >
-            <View style={styles.plainContainer}>
-              {plainLines
-                .slice(0, isExpanded ? undefined : initialVisibleLines)
-                .map((line, i) => (
-                  <Text key={i} style={styles.plainText}>
-                    {line}
-                  </Text>
-                ))}
-            </View>
-            {plainLines.length > initialVisibleLines && (
-              <TouchableOpacity
-                onPress={toggleExpand}
-                style={styles.showMoreBtn}
-              >
-                <Text
-                  style={[
-                    styles.showMoreText,
-                    { color: colors.primaryLight ?? colors.primary },
-                  ]}
-                >
-                  {isExpanded ? "Show less" : "Show more"}
-                </Text>
-              </TouchableOpacity>
-            )}
-          </ScrollView>
-        ) : (
-          <View style={{ height: isExpanded ? 400 : 250 }}>
-            <ScrollView
-              ref={scrollViewRef}
-              nestedScrollEnabled={true}
-              onScrollBeginDrag={handleScrollBegin}
-              onScrollEndDrag={handleScrollEnd}
-              onMomentumScrollEnd={handleScrollEnd}
-              showsVerticalScrollIndicator={false}
-              onLayout={(e) => setContainerHeight(e.nativeEvent.layout.height)}
-              contentContainerStyle={styles.scrollContent}
-            >
-              {parsedLines.map((line, index) => (
-                <LyricLineItem
-                  key={index}
-                  line={line}
-                  index={index}
-                  isActive={index === activeIndex}
-                  onSeek={handleSeek}
-                  onLayoutY={handleLineLayout}
-                  activeColor={colors.primary}
-                />
-              ))}
-            </ScrollView>
-          </View>
-        )}
-      </>
+      <View style={{ height: isExpanded ? 400 : 250 }}>
+        <ScrollView
+          ref={scrollViewRef}
+          nestedScrollEnabled={true}
+          onScrollBeginDrag={handleScrollBegin}
+          onScrollEndDrag={handleScrollEnd}
+          onMomentumScrollEnd={handleScrollEnd}
+          showsVerticalScrollIndicator={false}
+          onLayout={(e) => setContainerHeight(e.nativeEvent.layout.height)}
+          contentContainerStyle={styles.scrollContent}
+        >
+          {parsedLines.map((line, index) => (
+            <LyricLineItem
+              key={index}
+              line={line}
+              index={index}
+              isActive={index === activeIndex}
+              onSeek={handleSeek}
+              onLayoutY={handleLineLayout}
+              activeColor={colors.primary}
+            />
+          ))}
+        </ScrollView>
+      </View>
     );
   },
 );
 
-LyricContent.displayName = "LyricContent";
+SyncedLyricsContent.displayName = "SyncedLyricsContent";
 
 const Lyric: React.FC<LyricProps> = ({
   lyrics,
@@ -343,14 +407,19 @@ const Lyric: React.FC<LyricProps> = ({
       </TouchableOpacity>
 
       <View style={styles.contentContainer}>
-        {(!hasLrc || isExpanded) && (
-          <LyricContent
+        {!hasLrc && (
+          <PlainLyricsContent
             lyrics={lyrics}
-            parsedLines={parsedLines}
             isExpanded={isExpanded}
-            hasLrc={hasLrc}
             toggleExpand={toggleExpand}
             initialVisibleLines={initialVisibleLines}
+          />
+        )}
+
+        {hasLrc && isExpanded && (
+          <SyncedLyricsContent
+            parsedLines={parsedLines}
+            isExpanded={isExpanded}
           />
         )}
 

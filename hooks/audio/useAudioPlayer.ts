@@ -18,8 +18,6 @@ interface PlaybackActionsParams {
   songs: Song[];
   contextType?: PlayContextType;
   contextId?: string;
-  currentSong: Song | null;
-  isPlaying: boolean;
   setTrackPlayerIsPlaying: (playing: boolean) => void;
 }
 
@@ -27,8 +25,6 @@ function usePlaybackActions({
   songs,
   contextType = null,
   contextId,
-  currentSong,
-  isPlaying,
   setTrackPlayerIsPlaying,
 }: PlaybackActionsParams) {
   const { updateCurrentSongAndState } = useAudioActions();
@@ -49,6 +45,8 @@ function usePlaybackActions({
       overrideContextId?: string,
       overrideContextType?: PlayContextType,
     ) => {
+      const currentSong = useAudioStore.getState().currentSong;
+      const isPlaying = TrackPlayer.isPlaying();
       if (!song && !currentSong) return;
 
       const activeContextType = overrideContextType ?? contextType ?? "home";
@@ -82,8 +80,6 @@ function usePlaybackActions({
       }, "再生/一時停止の切り替え中にエラーが発生しました");
     },
     [
-      currentSong,
-      isPlaying,
       updateQueueWithContext,
       songs,
       updateCurrentSongAndState,
@@ -217,8 +213,6 @@ export function useAudioPlayer(
     songs,
     contextType,
     contextId,
-    currentSong,
-    isPlaying,
     setTrackPlayerIsPlaying,
   });
 
@@ -306,9 +300,6 @@ export function usePlayControls(
   contextType: PlayContextType = null,
   contextId?: string,
 ) {
-  const currentSong = useAudioStore((state) => state.currentSong);
-  const isPlaying = useNativeIsPlaying();
-
   const setTrackPlayerIsPlaying = useCallback((playing: boolean) => {
     const currentlyPlaying = TrackPlayer.isPlaying();
     if (playing && !currentlyPlaying) {
@@ -323,8 +314,6 @@ export function usePlayControls(
       songs,
       contextType,
       contextId,
-      currentSong,
-      isPlaying,
       setTrackPlayerIsPlaying,
     });
 

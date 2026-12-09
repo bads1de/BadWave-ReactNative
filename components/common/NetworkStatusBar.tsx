@@ -1,6 +1,6 @@
 import React from "react";
 import { View, Text, StyleSheet, Animated } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import type { ComponentProps } from "react";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
 import { ANIMATION_DURATION } from "@/constants";

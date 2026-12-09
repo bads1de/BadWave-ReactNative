@@ -113,27 +113,30 @@ const PlayerHeader: FC<{ onClose: () => void }> = memo(({ onClose }) => (
 ));
 PlayerHeader.displayName = "PlayerHeader";
 
+const VideoBackground: FC<{ videoUrl: string }> = memo(({ videoUrl }) => {
+  const player = useVideoPlayer({ uri: videoUrl }, (player) => {
+    player.muted = true;
+    player.loop = true;
+    player.play();
+  });
+
+  return (
+    <View style={StyleSheet.absoluteFill} testID="background-video">
+      <VideoView
+        player={player}
+        style={StyleSheet.absoluteFill}
+        contentFit="cover"
+        nativeControls={false}
+      />
+    </View>
+  );
+});
+VideoBackground.displayName = "VideoBackground";
+
 const MediaBackground: FC<MediaBackgroundProps> = memo(
   ({ videoUrl, imageUrl }) => {
-    const player = useVideoPlayer({ uri: videoUrl || undefined }, (player) => {
-      if (videoUrl) {
-        player.muted = true;
-        player.loop = true;
-        player.play();
-      }
-    });
-
     if (videoUrl) {
-      return (
-        <View style={StyleSheet.absoluteFill} testID="background-video">
-          <VideoView
-            player={player}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            nativeControls={false}
-          />
-        </View>
-      );
+      return <VideoBackground videoUrl={videoUrl} />;
     }
 
     return (

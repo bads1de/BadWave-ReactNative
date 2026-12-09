@@ -1,6 +1,6 @@
 import React, { useCallback } from "react";
 import { View, StyleSheet, TouchableOpacity, StatusBar } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useOnRepeatStore } from "@/hooks/stores/useOnRepeatStore";
 import OnRepeatPlayerList from "@/components/onRepeat/player/OnRepeatPlayerList";
 

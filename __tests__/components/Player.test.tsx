@@ -186,4 +186,21 @@ describe("Player", () => {
 
     expect(getByTestId("lyrics-component")).toBeTruthy();
   });
+
+  it("ビデオパスがない曲では useVideoPlayer を呼び出さない", () => {
+    const { useVideoPlayer } = require("expo-video");
+    render(<Player {...mockProps} />);
+    expect(useVideoPlayer).not.toHaveBeenCalled();
+  });
+
+  it("ビデオパスがある曲では useVideoPlayer を呼び出す", () => {
+    const { useVideoPlayer } = require("expo-video");
+    const songWithVideo = {
+      ...mockSong,
+      video_path: "https://example.com/video.mp4",
+    };
+
+    render(<Player {...mockProps} currentSong={songWithVideo} />);
+    expect(useVideoPlayer).toHaveBeenCalled();
+  });
 });

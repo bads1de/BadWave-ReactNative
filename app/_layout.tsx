@@ -14,16 +14,12 @@ import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
 import { useNetworkStore } from "@/hooks/stores/useNetworkStore";
-import {
-  useFonts,
-  BodoniModa_400Regular,
-  BodoniModa_700Bold,
-} from "@expo-google-fonts/bodoni-moda";
-import {
-  Jost_400Regular,
-  Jost_600SemiBold,
-  Jost_700Bold,
-} from "@expo-google-fonts/jost";
+import { useFonts } from "expo-font";
+import { BodoniModa_400Regular } from "@expo-google-fonts/bodoni-moda/400Regular";
+import { BodoniModa_700Bold } from "@expo-google-fonts/bodoni-moda/700Bold";
+import { Jost_400Regular } from "@expo-google-fonts/jost/400Regular";
+import { Jost_600SemiBold } from "@expo-google-fonts/jost/600SemiBold";
+import { Jost_700Bold } from "@expo-google-fonts/jost/700Bold";
 import { COLORS } from "@/constants/theme";
 
 // スプラッシュ画面を維持
@@ -78,8 +74,8 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <QueryProvider>
         <AuthProvider>
-          <SyncProvider>
-            <AppInitializerProvider>
+          <AppInitializerProvider>
+            <SyncProvider>
               <View style={{ flex: 1, backgroundColor: COLORS.background }}>
                 <StatusBar style="light" />
                 <NetworkStatusBar />
@@ -87,8 +83,8 @@ export default function RootLayout() {
                 <Stack screenOptions={{ headerShown: false }} />
                 <ToastComponent />
               </View>
-            </AppInitializerProvider>
-          </SyncProvider>
+            </SyncProvider>
+          </AppInitializerProvider>
         </AuthProvider>
       </QueryProvider>
     </GestureHandlerRootView>

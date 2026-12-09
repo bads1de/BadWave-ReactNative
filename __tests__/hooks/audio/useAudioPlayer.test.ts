@@ -1,5 +1,5 @@
 import { renderHook, waitFor, act } from "@testing-library/react-native";
-import { useAudioPlayer } from "@/hooks/audio/useAudioPlayer";
+import { useAudioPlayer, usePlayControls } from "@/hooks/audio/useAudioPlayer";
 
 jest.mock("@rntp/player", () => ({
   RepeatMode: {
@@ -24,10 +24,15 @@ jest.mock("@/hooks/audio/useOnPlay", () => ({
   default: jest.fn(),
 }));
 
-jest.mock("@/hooks/stores/useAudioStore", () => ({
-  useAudioStore: jest.fn(),
-  useAudioActions: jest.fn(),
-}));
+jest.mock("@/hooks/stores/useAudioStore", () => {
+  const useAudioStoreMock = Object.assign(jest.fn(), {
+    getState: jest.fn(),
+  });
+  return {
+    useAudioStore: useAudioStoreMock,
+    useAudioActions: jest.fn(),
+  };
+});
 
 jest.mock("@/hooks/audio/TrackPlayer", () => ({
   usePlayerState: jest.fn(),
@@ -53,15 +58,17 @@ describe("useAudioPlayer", () => {
     TrackPlayer.useIsPlaying.mockReturnValue(false);
     TrackPlayer.useActiveMediaItem.mockReturnValue(null);
     TrackPlayer.useProgress.mockReturnValue({ position: 0, duration: 180 });
+    const defaultStoreState = {
+      currentSong: null,
+      repeatMode: 0,
+      shuffle: false,
+      setCurrentSong: jest.fn(),
+      setRepeatMode: jest.fn(),
+      setShuffle: jest.fn(),
+    };
+    useAudioStore.getState.mockReturnValue(defaultStoreState);
     useAudioStore.mockImplementation((selector: (state: any) => unknown) =>
-      selector({
-        currentSong: null,
-        repeatMode: 0,
-        shuffle: false,
-        setCurrentSong: jest.fn(),
-        setRepeatMode: jest.fn(),
-        setShuffle: jest.fn(),
-      }),
+      selector(defaultStoreState),
     );
     useAudioActions.mockReturnValue({
       updateCurrentSongAndState: jest.fn(),
@@ -144,5 +151,116 @@ describe("useAudioPlayer", () => {
     renderHook(() => useAudioPlayer([song]));
 
     expect(mockOnPlay).not.toHaveBeenCalled();
+  });
+});
+
+describe("usePlayControls", () => {
+  const mockSongA = {
+    id: "song-a",
+    user_id: "user1",
+    title: "Song A",
+    author: "Artist A",
+    count: "0",
+    like_count: "0",
+    song_path: "path/a",
+    image_path: "img/a",
+    created_at: "2024-01-01",
+  };
+  const mockSongB = {
+    id: "song-b",
+    user_id: "user1",
+    title: "Song B",
+    author: "Artist B",
+    count: "0",
+    like_count: "0",
+    song_path: "path/b",
+    image_path: "img/b",
+    created_at: "2024-01-02",
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    const defaultStoreState = {
+      currentSong: null,
+      repeatMode: 0,
+      shuffle: false,
+      setCurrentSong: jest.fn(),
+      setRepeatMode: jest.fn(),
+      setShuffle: jest.fn(),
+    };
+    useAudioStore.getState.mockReturnValue(defaultStoreState);
+    useAudioStore.mockImplementation((selector: (state: any) => unknown) =>
+      selector(defaultStoreState),
+    );
+    useAudioActions.mockReturnValue({
+      updateCurrentSongAndState: jest.fn(),
+    });
+    useQueueOperations.mockReturnValue({
+      updateQueueWithContext: jest.fn().mockResolvedValue(true),
+      toggleShuffle: jest.fn(),
+      updateQueueState: jest.fn(),
+    });
+    TrackPlayer.isPlaying.mockReturnValue(false);
+    TrackPlayer.useIsPlaying.mockReturnValue(false);
+  });
+
+  it("useIsPlaying および useAudioStore の currentSong を購読しない", () => {
+    renderHook(() => usePlayControls([mockSongA]));
+
+    expect(TrackPlayer.useIsPlaying).not.toHaveBeenCalled();
+
+    const sentinelCurrentSong = { id: "sentinel-song" };
+    const mockActionsOnly = {
+      currentSong: sentinelCurrentSong,
+      setRepeatMode: jest.fn(),
+      setShuffle: jest.fn(),
+    };
+    const selectedValues = useAudioStore.mock.calls.map(([selector]: [Function]) =>
+      selector(mockActionsOnly),
+    );
+    expect(selectedValues).not.toContain(sentinelCurrentSong);
+  });
+
+  it("togglePlayPause は実行時に getState().currentSong と TrackPlayer.isPlaying() を参照する", async () => {
+    const updateQueueWithContext = jest.fn().mockResolvedValue(true);
+    const updateCurrentSongAndState = jest.fn();
+    useQueueOperations.mockReturnValue({
+      updateQueueWithContext,
+      toggleShuffle: jest.fn(),
+      updateQueueState: jest.fn(),
+    });
+    useAudioActions.mockReturnValue({
+      updateCurrentSongAndState,
+    });
+
+    const { result } = renderHook(() =>
+      usePlayControls([mockSongA, mockSongB], "home"),
+    );
+
+    // 1. 同一曲が再生中なら pause()
+    useAudioStore.getState.mockReturnValue({ currentSong: mockSongA });
+    TrackPlayer.isPlaying.mockReturnValue(true);
+    await act(async () => {
+      await result.current.togglePlayPause(mockSongA);
+    });
+    expect(TrackPlayer.pause).toHaveBeenCalledTimes(1);
+
+    // 2. 同一曲が停止中なら play()
+    TrackPlayer.isPlaying.mockReturnValue(false);
+    await act(async () => {
+      await result.current.togglePlayPause(mockSongA);
+    });
+    expect(TrackPlayer.play).toHaveBeenCalledTimes(1);
+
+    // 3. 別曲ならキュー更新と曲状態更新
+    await act(async () => {
+      await result.current.togglePlayPause(mockSongB);
+    });
+    expect(updateQueueWithContext).toHaveBeenCalledWith(
+      [mockSongA, mockSongB],
+      { type: "home", id: undefined },
+      1,
+    );
+    expect(updateCurrentSongAndState).toHaveBeenCalledWith(mockSongB);
   });
 });

@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import type { BulkDownloadProgress } from "@/hooks/downloads/useBulkDownload";
 
 interface BulkDownloadModalProps {

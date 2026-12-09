@@ -50,7 +50,6 @@ function ForYouBoard() {
     ({ item }: { item: Song }) => (
       <SongItem
         song={item}
-        key={item.id}
         onClick={handleSongClick}
         onOpenMenu={openSongOptions}
         dynamicSize={false}

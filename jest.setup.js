@@ -126,6 +126,19 @@ jest.mock("@expo/vector-icons", () => {
   };
 });
 
+jest.mock("@expo/vector-icons/Ionicons", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  return {
+    __esModule: true,
+    default: (props) =>
+      React.createElement(View, {
+        testID: props.testID || "icon-mock",
+        ...props,
+      }),
+  };
+});
+
 // expo-sqlite のモック
 jest.mock("expo-sqlite", () => ({
   openDatabaseSync: jest.fn(() => ({

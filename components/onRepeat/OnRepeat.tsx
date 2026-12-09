@@ -9,17 +9,14 @@ import {
 import { Image } from "expo-image";
 import { useUser } from "@/hooks/data/useUser";
 import { useGetTopPlayedSongs } from "@/hooks/data/useGetTopPlayedSongs";
-import { useIsPlaying } from "@/hooks/audio/useAudioPlayer";
 import TrackPlayer from "@rntp/player";
 import { useOnRepeatStore } from "@/hooks/stores/useOnRepeatStore";
 import Song from "@/types";
 
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Repeat } from "lucide-react-native";
+import { Play, Repeat } from "lucide-react-native";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 import { FONTS } from "@/constants/theme";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
-import { useDownloadedSongs } from "@/hooks/downloads/useDownloadedSongs";
 import { useStableCallback } from "@/hooks/common/useStableCallback";
 
 const { width } = Dimensions.get("window");
@@ -57,7 +54,7 @@ const OnRepeatItem = memo(
           <View style={styles.imageOverlay} />
           {!isDisabled && (
             <View style={styles.playOverlay}>
-              <MaterialCommunityIcons name="play" size={20} color="#fff" />
+              <Play size={16} color="#fff" fill="#fff" />
             </View>
           )}
         </View>
@@ -90,25 +87,17 @@ OnRepeatItem.displayName = "OnRepeatItem";
 function OnRepeat() {
   const { data: user } = useUser();
   const userId = user?.id;
-  const isPlaying = useIsPlaying();
   const openOnRepeatPlayer = useOnRepeatStore((state) => state.open);
   const colors = useThemeStore((state) => state.colors);
 
   const { isOnline } = useNetworkStatus();
-  const { songs: downloadedSongs } = useDownloadedSongs();
-
-  // ダウンロード済み曲のIDセットを作成（O(1)検索用）
-  const downloadedSongIds = useMemo(
-    () => new Set(downloadedSongs.map((d) => d.id)),
-    [downloadedSongs],
-  );
 
   const { data: topSongs = [] } = useGetTopPlayedSongs(userId);
 
   const handleSongPress = useStableCallback(
     async (songIndex: number) => {
       try {
-        if (isPlaying) {
+        if (TrackPlayer.isPlaying()) {
           TrackPlayer.pause();
         }
         // アトミックな更新で OnRepeat Player を開く
@@ -146,18 +135,13 @@ function OnRepeat() {
       <View style={styles.contentContainer}>
         <View style={styles.songsContainer}>
           {displayedSongs.map((song, index) => {
-            // ダウンロード済みかチェック（Setを使用してO(1)で検索）
-            // topSongsにはlocal_song_pathがないので、downloadedSongIdsと照合
-            const isDownloaded = downloadedSongIds.has(song.id);
-            const isDisabled = !isOnline && !isDownloaded;
-
             return (
               <OnRepeatItem
                 key={song.id}
                 song={song}
                 index={index}
                 onPress={handleSongPress}
-                isDisabled={isDisabled}
+                isDisabled={false}
               />
             );
           })}

@@ -1,10 +1,12 @@
-import { useEffect, memo } from "react";
+import { useEffect, useState, memo } from "react";
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   Dimensions,
+  AppState,
+  AppStateStatus,
 } from "react-native";
 import MarqueeText from "@/components/common/MarqueeText";
 import Animated, {
@@ -46,16 +48,13 @@ function ModernMiniPlayer({
     opacity.value = withTiming(1, { duration: ANIMATION_DURATION.medium });
   }, [opacity, translateY]);
 
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }],
+    opacity: opacity.value,
+  }));
+
   return (
-    <Animated.View
-      style={[
-        styles.container,
-        useAnimatedStyle(() => ({
-          transform: [{ translateY: translateY.value }],
-          opacity: opacity.value,
-        })),
-      ]}
-    >
+    <Animated.View style={[styles.container, animatedStyle]}>
       <View style={styles.blurContainer}>
         <TouchableOpacity
           style={styles.contentContainer}
@@ -118,7 +117,22 @@ function ModernMiniPlayer({
 }
 
 const MiniPlayerProgressBar = memo(({ colors }: { colors: ThemeColors }) => {
-  const { position, duration } = useProgress(0.5);
+  const [appState, setAppState] = useState<AppStateStatus>(
+    AppState.currentState,
+  );
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextAppState) => {
+      setAppState(nextAppState);
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, []);
+
+  // バックグラウンド時は更新間隔を広げてリソース消費を抑える
+  const updateInterval = appState === "active" ? 0.5 : 5;
+  const { position, duration } = useProgress(updateInterval);
   const progressWidth = duration > 0 ? (position / duration) * (width - 16) : 0;
 
   return (

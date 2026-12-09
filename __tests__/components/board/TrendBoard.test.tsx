@@ -91,4 +91,28 @@ describe("TrendBoard", () => {
     expect(getByText("Week")).toBeTruthy();
     expect(getByText("Day")).toBeTruthy();
   });
+
+  it("曲データがある場合、ImageBackground に recyclingKey={String(song.id)} が渡されること", () => {
+    useGetLocalTrendSongs.mockReturnValue({
+      data: [
+        {
+          id: "trend-1",
+          user_id: "u1",
+          title: "Trend Song 1",
+          author: "Trend Artist",
+          image_path: "https://example.com/trend1.jpg",
+          song_path: "https://example.com/trend1.mp3",
+          count: "100",
+          like_count: "10",
+          created_at: "2024-01-01",
+        },
+      ],
+      isLoading: false,
+      error: null,
+    });
+
+    const { UNSAFE_getByType } = render(<TrendBoard />, { wrapper });
+    const imageBg = UNSAFE_getByType("ImageBackground" as any);
+    expect(imageBg.props.recyclingKey).toBe("trend-1");
+  });
 });

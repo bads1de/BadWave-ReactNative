@@ -1,7 +1,9 @@
 import React from "react";
-import { render, fireEvent } from "@testing-library/react-native";
+import { render, fireEvent, act } from "@testing-library/react-native";
+import { AppState, AppStateStatus } from "react-native";
 import MiniPlayer from "@/components/player/MiniPlayer";
 import { Play, Pause } from "lucide-react-native";
+import { useProgress } from "@rntp/player";
 
 // @expo/vector-iconsのモック
 jest.mock("@expo/vector-icons", () => {
@@ -743,6 +745,57 @@ describe("MiniPlayer", () => {
       );
 
       expect(UNSAFE_getAllByType(Play).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("AppState による進捗更新間隔の制御", () => {
+    let appStateCallback: ((state: AppStateStatus) => void) | null = null;
+    let addEventListenerSpy: jest.SpyInstance;
+    const initialAppState = AppState.currentState;
+
+    beforeEach(() => {
+      appStateCallback = null;
+      (useProgress as jest.Mock).mockClear();
+      (useProgress as jest.Mock).mockReturnValue({
+        position: 30,
+        duration: 180,
+        buffered: 0,
+      });
+      addEventListenerSpy = jest
+        .spyOn(AppState, "addEventListener")
+        .mockImplementation((_, callback) => {
+          appStateCallback = callback;
+          return { remove: jest.fn() } as any;
+        });
+      Object.defineProperty(AppState, "currentState", {
+        value: "active",
+        writable: true,
+        configurable: true,
+      });
+    });
+
+    afterEach(() => {
+      addEventListenerSpy.mockRestore();
+      Object.defineProperty(AppState, "currentState", {
+        value: initialAppState,
+        writable: true,
+        configurable: true,
+      });
+    });
+
+    it("active 時は 0.5 秒、background 遷移時は 5 秒間隔で useProgress が呼ばれること", () => {
+      renderMiniPlayer();
+      expect(useProgress).toHaveBeenCalledWith(0.5);
+
+      act(() => {
+        if (appStateCallback) appStateCallback("background");
+      });
+      expect(useProgress).toHaveBeenLastCalledWith(5);
+
+      act(() => {
+        if (appStateCallback) appStateCallback("active");
+      });
+      expect(useProgress).toHaveBeenLastCalledWith(0.5);
     });
   });
 });

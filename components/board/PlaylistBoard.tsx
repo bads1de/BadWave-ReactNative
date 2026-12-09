@@ -46,6 +46,7 @@ const PlaylistCard = memo(({ playlist, onPress, colors }: PlaylistCardProps) => 
             contentFit="cover"
             cachePolicy="memory-disk"
             transition={200}
+            recyclingKey={String(playlist.id)}
           />
 
           {/* オーバーレイグラデーション */}

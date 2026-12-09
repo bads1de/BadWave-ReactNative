@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { ImageBackground } from "expo-image";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { usePlayControls } from "@/hooks/audio/useAudioPlayer";
 import { LinearGradient } from "expo-linear-gradient";
 import Song from "@/types";
@@ -53,6 +53,7 @@ const TrendItem = memo(
           contentFit="cover"
           cachePolicy="memory-disk"
           transition={200}
+          recyclingKey={String(song.id)}
         >
           <LinearGradient
             colors={["transparent", "rgba(0,0,0,0.9)"]}

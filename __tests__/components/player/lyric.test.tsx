@@ -1,6 +1,8 @@
 import React from "react";
-import { render, fireEvent } from "@testing-library/react-native";
+import { render, fireEvent, act } from "@testing-library/react-native";
+import { AppState, AppStateStatus } from "react-native";
 import Lyric from "@/components/player/lyric";
+import { useProgress } from "@rntp/player";
 
 // LayoutAnimationのみモック（RN 0.81 は react-native バレルが .default を参照するため __esModule/default でラップ）
 jest.mock("react-native/Libraries/LayoutAnimation/LayoutAnimation", () => ({
@@ -424,10 +426,78 @@ Line 3`;
 
       expect(getByText("Old Title")).toBeTruthy();
 
+      // 曲情報が変わると再レンダリングされる
       rerender(<Lyric lyrics={mockLyrics} songTitle="New Title" />);
 
       expect(queryByText("Old Title")).toBeFalsy();
       expect(getByText("New Title")).toBeTruthy();
+    });
+  });
+
+  describe("useProgress ポーリングと AppState 制御", () => {
+    let appStateCallback: ((state: AppStateStatus) => void) | null = null;
+    let addEventListenerSpy: jest.SpyInstance;
+    const initialAppState = AppState.currentState;
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      appStateCallback = null;
+      (useProgress as jest.Mock).mockReturnValue({
+        position: 0,
+        duration: 180,
+        buffered: 0,
+      });
+      addEventListenerSpy = jest
+        .spyOn(AppState, "addEventListener")
+        .mockImplementation((_, callback) => {
+          appStateCallback = callback;
+          return { remove: jest.fn() } as any;
+        });
+      Object.defineProperty(AppState, "currentState", {
+        value: "active",
+        writable: true,
+        configurable: true,
+      });
+    });
+
+    afterEach(() => {
+      addEventListenerSpy.mockRestore();
+      Object.defineProperty(AppState, "currentState", {
+        value: initialAppState,
+        writable: true,
+        configurable: true,
+      });
+    });
+
+    it("プレーンテキスト歌詞の描画時に useProgress が呼ばれないこと", () => {
+      render(<Lyric lyrics={mockLyrics} />);
+      expect(useProgress).not.toHaveBeenCalled();
+    });
+
+    it("LRC 形式歌詞の初期折りたたみ状態では useProgress が呼ばれないこと", () => {
+      const lrcLyrics = "[00:01.00]Line 1\n[00:05.00]Line 2";
+      const { getByText } = render(<Lyric lyrics={lrcLyrics} />);
+
+      expect(getByText("Tap to view synced lyrics")).toBeTruthy();
+      expect(useProgress).not.toHaveBeenCalled();
+    });
+
+    it("LRC 形式歌詞を展開すると AppState に応じて useProgress の更新間隔が切り替わること", () => {
+      const lrcLyrics = "[00:01.00]Line 1\n[00:05.00]Line 2";
+      const { getByText } = render(<Lyric lyrics={lrcLyrics} />);
+
+      fireEvent.press(getByText("Tap to view synced lyrics"));
+      expect(useProgress).toHaveBeenCalledWith(0.1);
+
+      act(() => {
+        if (appStateCallback) appStateCallback("background");
+      });
+      expect(useProgress).toHaveBeenLastCalledWith(5);
+
+      act(() => {
+        if (appStateCallback) appStateCallback("active");
+      });
+      expect(useProgress).toHaveBeenLastCalledWith(0.1);
     });
   });
 });

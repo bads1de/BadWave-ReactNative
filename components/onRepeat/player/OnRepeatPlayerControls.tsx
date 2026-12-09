@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { ListPlus, Play } from "lucide-react-native";
 import Song from "@/types";
 import AddPlaylist from "@/components/playlist/AddPlaylist";
 import LikeButton from "@/components/common/LikeButton";
@@ -35,11 +35,7 @@ function OnRepeatPlayerControls({
       <AddPlaylist songId={song.id}>
         <View style={styles.button}>
           <View style={styles.blurButton}>
-            <MaterialCommunityIcons
-              name="playlist-plus"
-              size={24}
-              color="#fff"
-            />
+            <ListPlus size={24} color="#fff" />
           </View>
         </View>
       </AddPlaylist>
@@ -51,7 +47,7 @@ function OnRepeatPlayerControls({
         testID="play-full-button"
       >
         <View style={styles.playFullBlur}>
-          <MaterialCommunityIcons name="play" size={20} color="#fff" />
+          <Play size={18} color="#fff" fill="#fff" />
           <Text style={styles.playFullText}>フルで聴く</Text>
         </View>
       </TouchableOpacity>
