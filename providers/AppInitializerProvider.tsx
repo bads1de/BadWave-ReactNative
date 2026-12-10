@@ -1,5 +1,11 @@
-import React, { useEffect, useState, ReactNode } from "react";
-import { View, Text, ActivityIndicator, StyleSheet } from "react-native";
+import React, { useEffect, useState, useCallback, ReactNode } from "react";
+import {
+  View,
+  Text,
+  ActivityIndicator,
+  StyleSheet,
+  TouchableOpacity,
+} from "react-native";
 import { useMigrations } from "drizzle-orm/expo-sqlite/migrator";
 import { db } from "@/lib/db/client";
 import migrations from "@/drizzle/migrations";
@@ -16,29 +22,56 @@ export function AppInitializerProvider({
   children,
 }: AppInitializerProviderProps) {
   const [isPlayerReady, setIsPlayerReady] = useState(false);
+  const [playerError, setPlayerError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   const { success: isMigrated, error: migrationError } = useMigrations(
     db,
     migrations
   );
 
   useEffect(() => {
+    let cancelled = false;
+
     // プレイヤーのセットアップ
     const setupPlayerAsync = async () => {
       if (isPlayerReady) return;
 
       try {
         const isSetup = await setupPlayer();
-        setIsPlayerReady(isSetup);
+        if (cancelled) return;
+
+        if (!isSetup) {
+          setPlayerError("プレイヤーの初期化に失敗しました");
+          return;
+        }
+
+        setPlayerError(null);
+        setIsPlayerReady(true);
       } catch (error) {
+        if (cancelled) return;
         console.error(
           "プレイヤーのセットアップ中にエラーが発生しました:",
           error
         );
+        const message =
+          error instanceof Error
+            ? error.message
+            : "プレイヤーの初期化に失敗しました";
+        setPlayerError(message);
       }
     };
 
     setupPlayerAsync();
-  }, [isPlayerReady]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isPlayerReady, retryCount]);
+
+  const handleRetry = useCallback(() => {
+    setPlayerError(null);
+    setRetryCount((prev) => prev + 1);
+  }, []);
 
   // マイグレーションエラー時
   if (migrationError) {
@@ -47,6 +80,18 @@ export function AppInitializerProvider({
         <Text style={styles.errorText}>
           Database Error: {migrationError.message}
         </Text>
+      </View>
+    );
+  }
+
+  // プレイヤー初期化エラー時
+  if (playerError) {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.errorText}>Player Error: {playerError}</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={handleRetry}>
+          <Text style={styles.retryButtonText}>Retry</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -80,6 +125,18 @@ const styles = StyleSheet.create({
   loadingText: {
     color: "#fff",
     marginTop: 16,
+  },
+  retryButton: {
+    marginTop: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    backgroundColor: "#7C3AED",
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: "#fff",
+    fontSize: 16,
+    fontWeight: "600",
   },
 });
 

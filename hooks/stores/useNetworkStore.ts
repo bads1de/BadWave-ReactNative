@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import NetInfo, { NetInfoState } from "@react-native-community/netinfo";
+import { onlineManager } from "@tanstack/react-query";
 
 interface NetworkStore {
   isOnline: boolean;
@@ -20,21 +21,29 @@ export const useNetworkStore = create<NetworkStore>((set, get) => ({
     if (get()._initialized) return () => {};
     set({ _initialized: true });
 
+    const updateOnlineState = (isOnline: boolean) => {
+      set({ isOnline });
+      onlineManager.setOnline(isOnline);
+    };
+
     // 初期状態を取得
     NetInfo.fetch()
       .then((state: NetInfoState) => {
-        set({ isOnline: state.isConnected ?? true });
+        updateOnlineState(state.isConnected ?? true);
       })
       .catch(() => {
         // fetch失敗時はデフォルトでオンライン状態を維持
-        set({ isOnline: true });
+        updateOnlineState(true);
       });
 
     // 変更を監視 (全アプリで1つだけ)
     const unsubscribe = NetInfo.addEventListener((state: NetInfoState) => {
-      set({ isOnline: state.isConnected ?? true });
+      updateOnlineState(state.isConnected ?? true);
     });
 
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      set({ _initialized: false });
+    };
   },
 }));

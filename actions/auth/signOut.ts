@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { clearUserLocalData } from "@/actions/auth/clearUserLocalData";
 
 /**
  * サインアウトする
@@ -10,6 +11,12 @@ export const signOut = async (): Promise<void> => {
 
   if (error) {
     throw error;
+  }
+
+  try {
+    await clearUserLocalData();
+  } catch (cleanupError) {
+    console.warn("Failed to clear local user data on sign out:", cleanupError);
   }
 };
 

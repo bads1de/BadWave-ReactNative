@@ -1,5 +1,5 @@
 import React from "react";
-import { render, waitFor } from "@testing-library/react-native";
+import { render, waitFor, fireEvent } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { AppInitializerProvider } from "@/providers/AppInitializerProvider";
 import { useMigrations } from "drizzle-orm/expo-sqlite/migrator";
@@ -72,6 +72,54 @@ describe("AppInitializerProvider", () => {
     await waitFor(() => {
       expect(getByText("Loaded")).toBeTruthy();
     });
+  });
+
+  it("プレイヤー初期化失敗時にエラーとRetryボタンを表示し、再試行で復旧すること", async () => {
+    (useMigrations as jest.Mock).mockReturnValue({
+      success: true,
+      error: null,
+    });
+    (setupPlayer as jest.Mock)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    const { getByText, queryByText } = render(
+      <AppInitializerProvider>
+        <Text>Loaded</Text>
+      </AppInitializerProvider>
+    );
+
+    await waitFor(() => {
+      expect(getByText("Retry")).toBeTruthy();
+    });
+    expect(queryByText("Loaded")).toBeNull();
+
+    fireEvent.press(getByText("Retry"));
+
+    await waitFor(() => {
+      expect(getByText("Loaded")).toBeTruthy();
+    });
+    expect(setupPlayer).toHaveBeenCalledTimes(2);
+  });
+
+  it("プレイヤー初期化で例外が発生した場合もエラーとRetryボタンを表示すること", async () => {
+    const errSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    (useMigrations as jest.Mock).mockReturnValue({
+      success: true,
+      error: null,
+    });
+    (setupPlayer as jest.Mock).mockRejectedValueOnce(new Error("Audio init boom"));
+
+    const { getByText } = render(
+      <AppInitializerProvider>
+        <Text>Loaded</Text>
+      </AppInitializerProvider>
+    );
+
+    await waitFor(() => {
+      expect(getByText("Retry")).toBeTruthy();
+    });
+    errSpy.mockRestore();
   });
 });
 

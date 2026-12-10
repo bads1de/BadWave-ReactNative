@@ -168,4 +168,62 @@ describe("SyncProvider", () => {
     });
     expect(focusManager.setFocused).toHaveBeenCalledWith(true);
   });
+
+  it("should cancel pending secondary sync on unmount", async () => {
+    jest.useFakeTimers();
+    let resolveCoreSync!: () => void;
+    const mockCoreTrigger = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCoreSync = resolve;
+        })
+    );
+    const mockSecondaryTrigger = jest.fn().mockResolvedValue(undefined);
+
+    (useSyncSongs as jest.Mock).mockReturnValue({
+      isSyncing: false,
+      syncError: null,
+      triggerSync: mockCoreTrigger,
+    });
+    (useSyncLikedSongs as jest.Mock).mockReturnValue({
+      isSyncing: false,
+      syncError: null,
+      triggerSync: jest.fn().mockResolvedValue(undefined),
+    });
+    (useSyncPlaylists as jest.Mock).mockReturnValue({
+      isSyncing: false,
+      syncError: null,
+      triggerSync: jest.fn().mockResolvedValue(undefined),
+    });
+    (useSyncSpotlights as jest.Mock).mockReturnValue({
+      isSyncing: false,
+      syncError: null,
+      triggerSync: mockSecondaryTrigger,
+    });
+    (useSyncRecommendations as jest.Mock).mockReturnValue({
+      isSyncing: false,
+      syncError: null,
+      triggerSync: mockSecondaryTrigger,
+    });
+    (useSyncTrendSongs as jest.Mock).mockReturnValue({
+      isSyncing: false,
+      syncError: null,
+      triggerSync: mockSecondaryTrigger,
+    });
+
+    const { unmount } = renderHook(() => useSync(), { wrapper });
+
+    expect(mockCoreTrigger).toHaveBeenCalled();
+
+    unmount();
+    resolveCoreSync();
+
+    await act(async () => {
+      await Promise.resolve();
+      jest.advanceTimersByTime(3500);
+    });
+
+    expect(mockSecondaryTrigger).not.toHaveBeenCalled();
+    jest.useRealTimers();
+  });
 });

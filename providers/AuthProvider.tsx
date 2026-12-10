@@ -16,6 +16,18 @@ import { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { useQueryClient } from "@tanstack/react-query";
 import { CACHED_QUERIES } from "@/constants";
+import { clearUserLocalData } from "@/actions/auth/clearUserLocalData";
+
+const USER_QUERY_KEYS = [
+  CACHED_QUERIES.playlists,
+  CACHED_QUERIES.playlistById,
+  CACHED_QUERIES.playlistSongs,
+  CACHED_QUERIES.playlistStatus,
+  CACHED_QUERIES.likedSongs,
+  CACHED_QUERIES.getRecommendations,
+  CACHED_QUERIES.topPlayedSongs,
+  CACHED_QUERIES.user,
+] as const;
 
 interface AuthProviderProps {
   /** 現在の認証セッション */
@@ -58,6 +70,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         queryClient.invalidateQueries({
           queryKey: [CACHED_QUERIES.getRecommendations],
         });
+      }
+
+      // サインアウト時にはユーザー固有のローカルDBとReact Queryキャッシュを削除
+      if (event === "SIGNED_OUT") {
+        void clearUserLocalData().catch((cleanupError) => {
+          console.warn(
+            "Failed to clear local user data on SIGNED_OUT:",
+            cleanupError
+          );
+        });
+        for (const key of USER_QUERY_KEYS) {
+          queryClient.removeQueries({ queryKey: [key] });
+        }
       }
     });
     return () => subscription.unsubscribe();

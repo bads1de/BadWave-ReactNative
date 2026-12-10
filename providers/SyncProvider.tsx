@@ -41,7 +41,6 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
     const saved = storage.getString(SYNC_STORAGE_KEY);
     return saved ? new Date(saved) : null;
   });
-  const [syncError, setSyncError] = useState<Error | null>(null);
 
   // 各同期フック
   const {
@@ -80,17 +79,13 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
   } = useSyncSpotlights();
 
   // エラー集約
-  const aggregatedError =
-    songsError ||
+  const syncError = (songsError ||
     likedError ||
     playlistsError ||
     trendsError ||
     recsError ||
-    spotsError;
-
-  useEffect(() => {
-    setSyncError(aggregatedError as Error | null);
-  }, [aggregatedError]);
+    spotsError ||
+    null) as Error | null;
 
   // AppStateをReact Queryに連携（バックグラウンド時の無駄なフェッチ・リトライを停止）
   useEffect(() => {
@@ -167,22 +162,36 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
 
   // 初回マウント時に同期を開始（オンライン & 認証済みの場合）
   useEffect(() => {
-    let timeoutId: ReturnType<typeof setTimeout>;
+    let cancelled = false;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
     // 初回同期用の関数。優先度をつけて段階的に同期を行う。
     // ※ manual_sync（ユーザーが手動で更新引っ張る場合）は今まで通り triggerSync() で一括ですが、
     // ここでは初期バックグラウンド同期を制御します。
     const runInitialSync = async () => {
-      if (!isOnline || !userId || AppState.currentState !== "active") return;
+      if (cancelled || !isOnline || !userId || AppState.currentState !== "active") {
+        return;
+      }
 
       // コアデータ (ユーザーのライブラリ) は即座に同期を開始
       const coreSyncs = [syncSongs(), syncLiked(), syncPlaylists()];
       await Promise.allSettled(coreSyncs);
 
+      if (cancelled || !isOnline || !userId || AppState.currentState !== "active") {
+        return;
+      }
+
       // 初期描画が落ち着くまで少し時間をおく (例: 3秒)
       timeoutId = setTimeout(async () => {
-        // オフライン、未ログイン、またはアプリがバックグラウンドに回った場合は処理を中断
-        if (!isOnline || !userId || AppState.currentState !== "active") return;
+        // キャンセル・オフライン・未ログイン・バックグラウンド時は処理を中断
+        if (
+          cancelled ||
+          !isOnline ||
+          !userId ||
+          AppState.currentState !== "active"
+        ) {
+          return;
+        }
         // 周辺データ (トレンド、おすすめ、スポットライト) の同期を開始
         const secondarySyncs = [syncTrends(), syncRecs(), syncSpots()];
         await Promise.allSettled(secondarySyncs);
@@ -194,6 +203,7 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
     }
 
     return () => {
+      cancelled = true;
       if (timeoutId) {
         clearTimeout(timeoutId);
       }
