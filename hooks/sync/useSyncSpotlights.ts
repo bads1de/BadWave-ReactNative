@@ -22,7 +22,11 @@ export function useSyncSpotlights() {
         { purpose: "read" },
       );
 
-      if (!remoteSpotlights || remoteSpotlights.length === 0) {
+      if (!remoteSpotlights) {
+        return { synced: 0, skipped: true };
+      }
+
+      if (remoteSpotlights.length === 0) {
         return { synced: 0 };
       }
 

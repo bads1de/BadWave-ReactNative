@@ -28,5 +28,6 @@ export function useGetLocalSongById(songId?: string) {
     },
     enabled: !!songId,
     staleTime: Infinity, // ローカルDBなので常に新鮮とみなす
+    networkMode: "always",
   });
 }

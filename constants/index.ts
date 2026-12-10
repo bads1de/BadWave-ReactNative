@@ -36,6 +36,7 @@ export const CACHED_QUERIES = {
   getRecommendations: "getRecommendations",
   downloadStatus: "downloadStatus",
   downloadedSongs: "downloadedSongs",
+  storageSize: "storageSize",
   playlistStatus: "playlistStatus",
 } as const;
 

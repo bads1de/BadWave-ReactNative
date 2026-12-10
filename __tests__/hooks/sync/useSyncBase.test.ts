@@ -119,4 +119,53 @@ describe("useSyncBase", () => {
       })
     );
   });
+
+  it("queryFn ラッパーは skipped でなければ synced: 0 でもキャッシュを無効化する", async () => {
+    (useQuery as jest.Mock).mockReturnValue({
+      data: undefined,
+      isFetching: false,
+      error: null,
+      refetch: mockRefetch,
+    });
+
+    renderHook(() =>
+      useSyncBase({
+        queryKey: ["sync", "playlists"],
+        queryFn: async () => ({ synced: 0 }),
+        invalidateQueryKeys: [["playlists", "u1"], ["playlistById"]],
+      })
+    );
+
+    const passedOptions = (useQuery as jest.Mock).mock.calls[0][0];
+    await passedOptions.queryFn();
+
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["playlists", "u1"],
+    });
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["playlistById"],
+    });
+  });
+
+  it("queryFn ラッパーは skipped: true のときキャッシュを無効化しない", async () => {
+    (useQuery as jest.Mock).mockReturnValue({
+      data: undefined,
+      isFetching: false,
+      error: null,
+      refetch: mockRefetch,
+    });
+
+    renderHook(() =>
+      useSyncBase({
+        queryKey: ["sync", "playlists"],
+        queryFn: async () => ({ synced: 0, skipped: true }),
+        invalidateQueryKey: ["playlists"],
+      })
+    );
+
+    const passedOptions = (useQuery as jest.Mock).mock.calls[0][0];
+    await passedOptions.queryFn();
+
+    expect(mockInvalidateQueries).not.toHaveBeenCalled();
+  });
 });

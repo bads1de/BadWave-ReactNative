@@ -8,6 +8,9 @@ import {
   shuffleArray,
 } from "@/hooks/audio/TrackPlayer/utils";
 import { useQueueStore } from "@/hooks/audio/TrackPlayer/useQueueStore";
+import { useAudioStore } from "@/hooks/stores/useAudioStore";
+
+let queueUpdateGeneration = 0;
 
 /**
  * 現在の曲より後ろのトラックをすべてキューから削除する
@@ -94,8 +97,12 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
         // シャッフルする
         const shuffledTracks = shuffleArray(remainingTracks);
 
-        // キューをクリアして再構築
+        // キューをクリアして再構築（activeIndex より前と後の両方を除去）
+        const activeIndex = TrackPlayer.getActiveMediaItemIndex();
         removeUpcomingTracks();
+        if (activeIndex !== null && activeIndex > 0) {
+          TrackPlayer.removeMediaItems(0, activeIndex);
+        }
         TrackPlayer.addMediaItems(shuffledTracks);
 
         // シャッフルされたキューを保存
@@ -194,8 +201,14 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
             return false;
           }
 
+          const generation = ++queueUpdateGeneration;
+
           // トラックに変換
           const tracks = await convertToTracks(songs);
+
+          if (generation !== queueUpdateGeneration) {
+            return false;
+          }
 
           // 開始インデックスを安全な範囲に丸める
           const safeStartIndex =
@@ -206,6 +219,7 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
           // v4 系の clear() + addMediaItems() では Media3 プレイヤーが IDLE のままとなり、
           // 続く play() が no-op になる（再生されない・duration 未確定）ため使用しない。
           TrackPlayer.setMediaItems(tracks, safeStartIndex);
+          useAudioStore.getState().setShuffle(false);
 
           // コンテキスト情報を更新
           updateQueueState(() => ({

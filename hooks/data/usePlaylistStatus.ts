@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { useAuth } from "@/providers/AuthProvider";
 import { Playlist } from "@/types";
 import { useQuery } from "@tanstack/react-query";
-import { CACHED_QUERIES } from "@/constants";
+import { queryKeys } from "@/constants/queryKeys";
 import getSongPlaylistStatus from "@/actions/playlist/getSongPlaylistStatus";
 
 interface UsePlaylistStatusProps {
@@ -35,7 +35,7 @@ const usePlaylistStatus = ({ songId, playlists }: UsePlaylistStatusProps) => {
   );
 
   return useQuery({
-    queryKey: [CACHED_QUERIES.playlistStatus, songId],
+    queryKey: queryKeys.playlistStatus(songId, session?.user.id),
     queryFn: () => getSongPlaylistStatus(songId, session!.user.id),
     select: selectFn,
     enabled: !!songId && !!session?.user.id,

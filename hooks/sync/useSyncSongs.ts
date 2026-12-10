@@ -25,7 +25,11 @@ export function useSyncSongs() {
         { purpose: "read" },
       );
 
-      if (!remoteSongs || remoteSongs.length === 0) {
+      if (!remoteSongs) {
+        return { synced: 0, skipped: true };
+      }
+
+      if (remoteSongs.length === 0) {
         return { synced: 0 };
       }
 

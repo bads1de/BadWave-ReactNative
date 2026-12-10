@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CACHED_QUERIES } from "@/constants";
+import { queryKeys } from "@/constants/queryKeys";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
 import { AUTH_ERRORS, PLAYLIST_ERRORS } from "@/constants/errorMessages";
 import createPlaylist from "@/actions/playlist/createPlaylist";
@@ -14,6 +14,7 @@ import { Playlist } from "@/types";
 export function useCreatePlaylist(userId?: string) {
   const queryClient = useQueryClient();
   const { isOnline } = useNetworkStatus();
+  const playlistsKey = queryKeys.playlists(userId);
 
   return useMutation({
     mutationFn: async ({
@@ -36,14 +37,14 @@ export function useCreatePlaylist(userId?: string) {
     },
     onMutate: async ({ title, isPublic = false }) => {
       await queryClient.cancelQueries({
-        queryKey: [CACHED_QUERIES.playlists],
+        queryKey: playlistsKey,
       });
 
-      const previousPlaylists = queryClient.getQueryData<Playlist[]>([
-        CACHED_QUERIES.playlists,
-      ]);
+      const previousPlaylists = queryClient.getQueryData<Playlist[]>(
+        playlistsKey,
+      );
 
-      queryClient.setQueryData<Playlist[]>([CACHED_QUERIES.playlists], (old) => [
+      queryClient.setQueryData<Playlist[]>(playlistsKey, (old) => [
         ...(old || []),
         {
           id: `temp_${Date.now()}`,
@@ -58,15 +59,12 @@ export function useCreatePlaylist(userId?: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.playlists],
+        queryKey: playlistsKey,
       });
     },
     onError: (_error, _variables, context) => {
       if (context?.previousPlaylists) {
-        queryClient.setQueryData(
-          [CACHED_QUERIES.playlists],
-          context.previousPlaylists,
-        );
+        queryClient.setQueryData(playlistsKey, context.previousPlaylists);
       }
     },
   });

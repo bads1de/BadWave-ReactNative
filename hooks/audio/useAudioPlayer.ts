@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import TrackPlayer, {
   RepeatMode,
-  useActiveMediaItem,
   useIsPlaying as useNativeIsPlaying,
 } from "@rntp/player";
 import Song from "@/types";
-import useOnPlay from "@/hooks/audio/useOnPlay";
+import { useActiveTrackSync } from "@/hooks/audio/useActiveTrackSync";
 import { useAudioStore, useAudioActions } from "@/hooks/stores/useAudioStore";
 import {
   usePlayerState,
@@ -71,7 +70,10 @@ function usePlaybackActions({
 
           const context = { type: activeContextType, id: activeContextId };
 
-          await updateQueueWithContext(songs, context, songIndex);
+          const updated = await updateQueueWithContext(songs, context, songIndex);
+          if (!updated) {
+            return false;
+          }
           updateCurrentSongAndState(song);
           return true;
         }
@@ -188,14 +190,6 @@ export function useAudioPlayer(
   const currentSong = useAudioStore((state) => state.currentSong);
   const repeatMode = useAudioStore((state) => state.repeatMode);
   const shuffle = useAudioStore((state) => state.shuffle);
-  const setCurrentSong = useAudioStore((state) => state.setCurrentSong);
-  const onPlay = useOnPlay();
-
-  const isMounted = useRef(true);
-  const activeTrack = useActiveMediaItem();
-  const initialActiveTrackIdRef = useRef<string | null>(
-    activeTrack?.mediaId ?? null,
-  );
 
   // v5 では useIsPlaying() が再生中かどうかを直接返す
   const isPlaying = useNativeIsPlaying();
@@ -216,59 +210,7 @@ export function useAudioPlayer(
     setTrackPlayerIsPlaying,
   });
 
-  // コンポーネントのアンマウント時の処理
-  useEffect(() => {
-    return () => {
-      isMounted.current = false;
-    };
-  }, []);
-
-  // 前回処理したトラックIDを追跡するためのRef
-  const lastProcessedTrackIdRef = useRef<string | null>(null);
-
-  /**
-   * アクティブトラックが変更されたときの処理
-   *
-   * 注意: lastProcessedTrackIdRefで二重実行を防いでいるため、
-   * 依存配列の関数が変わっても同じトラックに対して複数回実行されることはない
-   */
-  useEffect(() => {
-    if (!isMounted.current || !activeTrack?.mediaId) return;
-
-    // 前回処理済みのトラックなら何もしない（無限ループ防止）
-    if (lastProcessedTrackIdRef.current === activeTrack.mediaId) return;
-
-    // トラックIDに対応する曲情報を取得
-    // 優先順位1: propsとして渡されたsongs (最新の情報である可能性が高い)
-    // 優先順位2: トラックに埋め込まれた元の曲情報 (バックアップ)
-    let song = songMap[activeTrack.mediaId];
-
-    if (!song && activeTrack.extras?.originalSong) {
-      song = activeTrack.extras.originalSong as Song;
-    }
-
-    if (!song) return;
-
-    const shouldSkipPlayCount =
-      lastProcessedTrackIdRef.current === null &&
-      initialActiveTrackIdRef.current === activeTrack.mediaId;
-
-    // 処理済みトラックIDを記録
-    lastProcessedTrackIdRef.current = activeTrack.mediaId;
-
-    // 現在の曲を更新
-    setCurrentSong(song);
-
-    // キューの状態を更新
-    updateQueueState(() => ({
-      lastProcessedTrackId: song.id,
-      currentSongId: song.id,
-    }));
-
-    if (!shouldSkipPlayCount) {
-      void onPlay(song.id);
-    }
-  }, [activeTrack, songMap, setCurrentSong, updateQueueState, onPlay]);
+  useActiveTrackSync(songMap, updateQueueState);
 
   // 返却値をメモ化して不要な再計算を防止
   const returnValues = useMemo(

@@ -130,7 +130,7 @@ describe("useCreatePlaylist", () => {
 
     // クエリ無効化の確認
     expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: [CACHED_QUERIES.playlists],
+      queryKey: [CACHED_QUERIES.playlists, "user", userId],
     });
   });
 
@@ -187,7 +187,7 @@ describe("useCreatePlaylist", () => {
       const userId = "user-123";
 
       // 初期状態: プレイリストが1つある
-      queryClient.setQueryData([CACHED_QUERIES.playlists], [
+      queryClient.setQueryData([CACHED_QUERIES.playlists, "user", userId], [
         { id: "existing-1", title: "Existing", isPublic: false, userId },
       ]);
 
@@ -231,6 +231,8 @@ describe("useCreatePlaylist", () => {
       await waitFor(() => {
         const playlists = queryClient.getQueryData<any[]>([
           CACHED_QUERIES.playlists,
+          "user",
+          userId,
         ]);
         expect(playlists?.length).toBe(2);
         expect(playlists?.[1].title).toBe("New Playlist");
@@ -241,7 +243,7 @@ describe("useCreatePlaylist", () => {
     it("楽観的更新で isPublic を is_public に反映する", async () => {
       const userId = "user-123";
 
-      queryClient.setQueryData([CACHED_QUERIES.playlists], []);
+      queryClient.setQueryData([CACHED_QUERIES.playlists, "user", userId], []);
 
       const mockSingle = jest.fn().mockImplementation(
         () =>
@@ -280,6 +282,8 @@ describe("useCreatePlaylist", () => {
       await waitFor(() => {
         const playlists = queryClient.getQueryData<any[]>([
           CACHED_QUERIES.playlists,
+          "user",
+          userId,
         ]);
         expect(playlists?.[0].is_public).toBe(true);
       });
@@ -288,7 +292,7 @@ describe("useCreatePlaylist", () => {
     it("エラー時にキャッシュがロールバックされる", async () => {
       const userId = "user-123";
 
-      queryClient.setQueryData([CACHED_QUERIES.playlists], [
+      queryClient.setQueryData([CACHED_QUERIES.playlists, "user", userId], [
         { id: "existing-1", title: "Existing", isPublic: false, userId },
       ]);
 
@@ -315,6 +319,8 @@ describe("useCreatePlaylist", () => {
       await waitFor(() => {
         const playlists = queryClient.getQueryData<any[]>([
           CACHED_QUERIES.playlists,
+          "user",
+          userId,
         ]);
         expect(playlists?.length).toBe(1);
         expect(playlists?.[0].id).toBe("existing-1");

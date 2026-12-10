@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-interface SyncResult {
+export interface SyncResult {
   synced: number;
+  skipped?: boolean;
 }
 
 interface UseSyncBaseOptions {
@@ -10,8 +11,10 @@ interface UseSyncBaseOptions {
   queryKey: readonly unknown[];
   /** 同期処理の関数 */
   queryFn: () => Promise<SyncResult>;
-  /** 同期完了後に無効化するクエリキー */
-  invalidateQueryKey: readonly unknown[];
+  /** 同期完了後に無効化するクエリキー (単数) */
+  invalidateQueryKey?: readonly unknown[];
+  /** 同期完了後に無効化するクエリキー一覧 (複数) */
+  invalidateQueryKeys?: readonly (readonly unknown[])[];
   /** クエリを有効にする条件（デフォルト: false） */
   enabled?: boolean;
 }
@@ -21,40 +24,50 @@ interface UseSyncBaseOptions {
  *
  * useSyncSongs, useSyncLikedSongs, useSyncPlaylists, useSyncSpotlights,
  * useSyncTrendSongs, useSyncRecommendations で重複していた
- * useQuery設定、戻り値、無効化エフェクトを共通化。
+ * useQuery設定、戻り値、無効化処理を共通化。
  */
 export function useSyncBase({
   queryKey,
   queryFn,
   invalidateQueryKey,
+  invalidateQueryKeys,
   enabled = false,
 }: UseSyncBaseOptions) {
   const queryClient = useQueryClient();
 
-  // 呼び出し側は配列リテラル (毎レンダー新しい参照) を渡すため、
-  // effect の依存配列に直接入れると再レンダー毎に無駄な invalidate が走る。
-  // ref 経由で最新のキーを保持し、effect は data 変化時のみ実行する。
-  const invalidateKeyRef = useRef(invalidateQueryKey);
+  const keysToInvalidate = useMemo(() => {
+    if (invalidateQueryKeys && invalidateQueryKeys.length > 0) {
+      return invalidateQueryKeys;
+    }
+    return invalidateQueryKey ? [invalidateQueryKey] : [];
+  }, [invalidateQueryKey, invalidateQueryKeys]);
+
+  const queryFnRef = useRef(queryFn);
+  const invalidateKeysRef = useRef(keysToInvalidate);
   useEffect(() => {
-    invalidateKeyRef.current = invalidateQueryKey;
-  }, [invalidateQueryKey]);
+    queryFnRef.current = queryFn;
+    invalidateKeysRef.current = keysToInvalidate;
+  }, [queryFn, keysToInvalidate]);
+
+  const wrappedQueryFn = useCallback(async (): Promise<SyncResult> => {
+    const result = await queryFnRef.current();
+    if (!result.skipped && invalidateKeysRef.current.length > 0) {
+      await Promise.all(
+        invalidateKeysRef.current.map((key) =>
+          queryClient.invalidateQueries({ queryKey: key }),
+        ),
+      );
+    }
+    return result;
+  }, [queryClient]);
 
   const { data, isFetching, error, refetch } = useQuery({
     queryKey,
-    queryFn,
+    queryFn: wrappedQueryFn,
     staleTime: 1000 * 60 * 5, // 5分
     refetchOnWindowFocus: false,
     enabled,
   });
-
-  // 同期完了後、ローカルクエリを無効化
-  useEffect(() => {
-    if (data && data.synced > 0) {
-      queryClient.invalidateQueries({
-        queryKey: invalidateKeyRef.current,
-      });
-    }
-  }, [data, queryClient]);
 
   return {
     syncedCount: data?.synced ?? 0,

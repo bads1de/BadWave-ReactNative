@@ -21,5 +21,6 @@ export function useGetLocalSongs() {
       return result.map((row) => mapSongRowToSong(row));
     },
     staleTime: Infinity, // ローカルDBなので常に新鮮とみなす
+    networkMode: "always",
   });
 }

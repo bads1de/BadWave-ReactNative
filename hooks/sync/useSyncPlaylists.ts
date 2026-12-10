@@ -1,8 +1,9 @@
-import { and, notInArray, inArray, sql } from "drizzle-orm";
+import { and, eq, notInArray, inArray, sql } from "drizzle-orm";
 import { supabase } from "@/lib/supabase";
 import { db } from "@/lib/db/client";
 import { playlists, playlistSongs } from "@/lib/db/schema";
 import { CACHED_QUERIES, SUPABASE_TABLES } from "@/constants";
+import { queryKeys } from "@/constants/queryKeys";
 import { runQuery } from "@/lib/utils/supabaseQuery";
 import { mapPlaylistToRow } from "@/lib/db/playlistMapper";
 import { useSyncBase } from "./useSyncBase";
@@ -17,7 +18,7 @@ export function useSyncPlaylists(userId?: string) {
     queryKey: [CACHED_QUERIES.playlists, "sync", userId],
     queryFn: async () => {
       if (!userId) {
-        return { synced: 0 };
+        return { synced: 0, skipped: true };
       }
 
       const remotePlaylists = await runQuery(
@@ -29,7 +30,14 @@ export function useSyncPlaylists(userId?: string) {
         { purpose: "read" },
       );
 
-      if (!remotePlaylists || remotePlaylists.length === 0) {
+      if (!remotePlaylists) {
+        return { synced: 0, skipped: true };
+      }
+
+      if (remotePlaylists.length === 0) {
+        await db.transaction(async (tx) => {
+          await tx.delete(playlists).where(eq(playlists.userId, userId));
+        });
         return { synced: 0 };
       }
 
@@ -95,12 +103,25 @@ export function useSyncPlaylists(userId?: string) {
               .delete(playlistSongs)
               .where(inArray(playlistSongs.playlistId, remotePlaylistIds));
           }
+
+          await tx
+            .delete(playlists)
+            .where(
+              and(
+                eq(playlists.userId, userId),
+                notInArray(playlists.id, remotePlaylistIds),
+              ),
+            );
         }
       });
 
       return { synced: remotePlaylists.length };
     },
-    invalidateQueryKey: [CACHED_QUERIES.playlists, "user", userId],
+    invalidateQueryKeys: [
+      queryKeys.playlists(userId),
+      [CACHED_QUERIES.playlistById],
+      [CACHED_QUERIES.playlistSongs],
+    ],
   });
 }
 

@@ -38,6 +38,7 @@ export function useLikeStatus(songId: string, userId?: string) {
     staleTime: CACHE_CONFIG.staleTime,
     gcTime: CACHE_CONFIG.gcTime,
     enabled: !!userId && !!songId,
+    networkMode: "always",
   });
 
   return {

@@ -1,15 +1,14 @@
-import React, { memo, useEffect } from "react";
+import React, { memo } from "react";
 import { View, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useActiveMediaItem } from "@rntp/player";
 import MiniPlayer from "@/components/player/MiniPlayer";
 import Player from "@/components/player/Player";
 import OnRepeatPlayer from "@/components/onRepeat/player/OnRepeatPlayer";
 import { useIsPlaying, usePlayControls } from "@/hooks/audio/useAudioPlayer";
+import { useActiveTrackSync } from "@/hooks/audio/useActiveTrackSync";
 import { useAudioStore } from "@/hooks/stores/useAudioStore";
 import { usePlayerStore } from "@/hooks/stores/usePlayerStore";
 import { useOnRepeatStore } from "@/hooks/stores/useOnRepeatStore";
-import Song from "@/types";
 import { useStableCallback } from "@/hooks/common/useStableCallback";
 import { LAYOUT } from "@/constants";
 
@@ -32,22 +31,11 @@ function PlayerContainer() {
     (state) => state.isMiniPlayerVisible,
   );
   const currentSong = useAudioStore((state) => state.currentSong);
-  const setCurrentSong = useAudioStore((state) => state.setCurrentSong);
   const repeatMode = useAudioStore((state) => state.repeatMode);
   const shuffle = useAudioStore((state) => state.shuffle);
 
-  // アクティブなトラックの同期処理（曲の切り替わり時にUIを更新するため）
-  const activeTrack = useActiveMediaItem();
-  useEffect(() => {
-    if (!activeTrack) return;
-    
-    if (activeTrack.extras?.originalSong) {
-      const song = activeTrack.extras.originalSong as Song;
-      if (currentSong?.id !== song.id) {
-        setCurrentSong(song);
-      }
-    }
-  }, [activeTrack, currentSong?.id, setCurrentSong]);
+  // アクティブなトラックの同期処理（曲の切り替わり時にUI・キュー・再生回数を同期）
+  useActiveTrackSync();
 
   // OnRepeat Playerの状態
   const showOnRepeatPlayer = useOnRepeatStore((state) => state.isVisible);

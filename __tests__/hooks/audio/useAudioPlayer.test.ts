@@ -152,6 +152,47 @@ describe("useAudioPlayer", () => {
 
     expect(mockOnPlay).not.toHaveBeenCalled();
   });
+
+  it("Strict Mode 相当の再マウント後もトラック切り替えで再生回数を更新する", async () => {
+    const song = {
+      id: "song-strict-1",
+      user_id: "user1",
+      title: "Song 1",
+      author: "Artist 1",
+      count: "0",
+      like_count: "0",
+      song_path: "path/1",
+      image_path: "img/1",
+      created_at: "2024-01-01",
+    };
+    const mockOnPlay = jest.fn().mockResolvedValue(true);
+    useOnPlay.mockReturnValue(mockOnPlay);
+
+    let activeTrack: any = null;
+    TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
+    usePlayerState.mockReturnValue({
+      songMap: { [song.id]: song },
+    });
+
+    const React = require("react");
+    const { rerender } = renderHook(
+      ({ songs }: { songs: typeof song[] }) => useAudioPlayer(songs),
+      {
+        initialProps: { songs: [song] },
+        wrapper: ({ children }: { children: any }) =>
+          React.createElement(React.StrictMode, null, children),
+      },
+    );
+
+    await act(async () => {
+      activeTrack = { mediaId: song.id, extras: { originalSong: song } };
+      rerender({ songs: [song] });
+    });
+
+    await waitFor(() => {
+      expect(mockOnPlay).toHaveBeenCalledWith(song.id);
+    });
+  });
 });
 
 describe("usePlayControls", () => {
@@ -262,5 +303,30 @@ describe("usePlayControls", () => {
       1,
     );
     expect(updateCurrentSongAndState).toHaveBeenCalledWith(mockSongB);
+  });
+
+  it("togglePlayPause は updateQueueWithContext が false を返したとき currentSong を更新しない", async () => {
+    const updateQueueWithContext = jest.fn().mockResolvedValue(false);
+    const updateCurrentSongAndState = jest.fn();
+    useQueueOperations.mockReturnValue({
+      updateQueueWithContext,
+      toggleShuffle: jest.fn(),
+      updateQueueState: jest.fn(),
+    });
+    useAudioActions.mockReturnValue({
+      updateCurrentSongAndState,
+    });
+
+    const { result } = renderHook(() =>
+      usePlayControls([mockSongA, mockSongB], "home"),
+    );
+
+    let res: boolean | undefined;
+    await act(async () => {
+      res = await result.current.togglePlayPause(mockSongB);
+    });
+
+    expect(res).toBe(false);
+    expect(updateCurrentSongAndState).not.toHaveBeenCalled();
   });
 });

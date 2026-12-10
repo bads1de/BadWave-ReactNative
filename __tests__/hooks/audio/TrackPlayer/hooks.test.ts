@@ -6,6 +6,7 @@ import {
   useQueueOperations,
 } from "@/hooks/audio/TrackPlayer/hooks";
 import { useQueueStore } from "@/hooks/audio/TrackPlayer/useQueueStore";
+import { useAudioStore } from "@/hooks/stores/useAudioStore";
 import Song from "@/types";
 import { PlayContext } from "@/hooks/audio/TrackPlayer/types";
 import * as utils from "@/hooks/audio/TrackPlayer/utils";
@@ -321,6 +322,21 @@ describe("TrackPlayer hooks", () => {
 
         expect(setIsPlaying).toHaveBeenCalledWith(false);
       });
+
+      it("activeIndex > 0 の場合も先頭側・後方側の両方を削除して重複を防ぐ", async () => {
+        mockedTrackPlayer.getActiveMediaItem.mockReturnValue(mockTracks[1]);
+        mockedTrackPlayer.getQueue.mockReturnValue(mockTracks);
+        mockedTrackPlayer.getActiveMediaItemIndex.mockReturnValue(1);
+
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        await act(async () => {
+          await result.current.shuffleQueue();
+        });
+
+        expect(TrackPlayer.removeMediaItems).toHaveBeenCalledWith(2, 3);
+        expect(TrackPlayer.removeMediaItems).toHaveBeenCalledWith(0, 1);
+      });
     });
 
     describe("unshuffleQueue", () => {
@@ -497,6 +513,55 @@ describe("TrackPlayer hooks", () => {
         });
 
         expect(TrackPlayer.setMediaItems).not.toHaveBeenCalled();
+      });
+
+      it("キュー更新時に useAudioStore の shuffle を false にリセットする", async () => {
+        useAudioStore.getState().setShuffle(true);
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        await act(async () => {
+          await result.current.updateQueueWithContext(mockSongs, mockContext, 0);
+        });
+
+        expect(useAudioStore.getState().shuffle).toBe(false);
+      });
+
+      it("古いキュー更新が後から解決しても最新世代を優先しスキップする", async () => {
+        let resolveFirst!: (tracks: MediaItem[]) => void;
+        let resolveSecond!: (tracks: MediaItem[]) => void;
+
+        mockedUtils.convertToTracks
+          .mockImplementationOnce(
+            () =>
+              new Promise<MediaItem[]>((resolve) => {
+                resolveFirst = resolve;
+              }),
+          )
+          .mockImplementationOnce(
+            () =>
+              new Promise<MediaItem[]>((resolve) => {
+                resolveSecond = resolve;
+              }),
+          );
+
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        let p1!: Promise<boolean | undefined>;
+        let p2!: Promise<boolean | undefined>;
+        act(() => {
+          p1 = result.current.updateQueueWithContext([mockSongs[0]], mockContext, 0);
+          p2 = result.current.updateQueueWithContext(mockSongs, mockContext, 1);
+        });
+
+        await act(async () => {
+          resolveSecond(mockTracks);
+          expect(await p2).toBe(true);
+          resolveFirst([mockTracks[0]]);
+          expect(await p1).toBe(false);
+        });
+
+        expect(TrackPlayer.setMediaItems).toHaveBeenCalledTimes(1);
+        expect(TrackPlayer.setMediaItems).toHaveBeenCalledWith(mockTracks, 1);
       });
     });
 

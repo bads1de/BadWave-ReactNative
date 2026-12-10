@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CACHED_QUERIES } from "@/constants";
+import { queryKeys } from "@/constants/queryKeys";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
 import deletePlaylist from "@/actions/playlist/deletePlaylist";
 import renamePlaylist from "@/actions/playlist/renamePlaylist";
@@ -24,6 +25,7 @@ interface DeletePlaylistVariables {
 export function useMutatePlaylist(userId?: string) {
   const queryClient = useQueryClient();
   const { isOnline } = useNetworkStatus();
+  const playlistsKey = queryKeys.playlists(userId);
 
   const togglePublic = useMutation({
     mutationFn: async ({ playlistId, isPublic }: TogglePublicVariables) => {
@@ -40,38 +42,37 @@ export function useMutatePlaylist(userId?: string) {
     },
     onMutate: async ({ playlistId, isPublic }) => {
       await queryClient.cancelQueries({
-        queryKey: [CACHED_QUERIES.playlists],
+        queryKey: playlistsKey,
       });
       await queryClient.cancelQueries({
-        queryKey: [CACHED_QUERIES.playlistById, playlistId],
+        queryKey: queryKeys.playlistById(playlistId),
       });
 
-      const previousPlaylists = queryClient.getQueryData<Playlist[]>([
-        CACHED_QUERIES.playlists,
-      ]);
-      const previousPlaylist = queryClient.getQueryData<Playlist>([
-        CACHED_QUERIES.playlistById,
-        playlistId,
-      ]);
+      const previousPlaylists = queryClient.getQueryData<Playlist[]>(
+        playlistsKey,
+      );
+      const previousPlaylist = queryClient.getQueryData<Playlist>(
+        queryKeys.playlistById(playlistId),
+      );
 
       // 変数 isPublic は呼び出し元で反転済みの「新しい値」を渡す契約のため、
       // そのまま is_public に書き込む（再反転すると元に戻ってしまう）
-      queryClient.setQueryData<Playlist[]>([CACHED_QUERIES.playlists], (old) =>
+      queryClient.setQueryData<Playlist[]>(playlistsKey, (old) =>
         (old || []).map((p) =>
           p.id === playlistId ? { ...p, is_public: isPublic } : p,
         ),
       );
       queryClient.setQueryData<Playlist>(
-        [CACHED_QUERIES.playlistById, playlistId],
+        queryKeys.playlistById(playlistId),
         (old) => (old ? { ...old, is_public: isPublic } : old),
       );
 
       return { previousPlaylists, previousPlaylist };
     },
     onSuccess: ({ playlistId }) => {
-      queryClient.invalidateQueries({ queryKey: [CACHED_QUERIES.playlists] });
+      queryClient.invalidateQueries({ queryKey: playlistsKey });
       queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.playlistById, playlistId],
+        queryKey: queryKeys.playlistById(playlistId),
       });
       queryClient.invalidateQueries({
         queryKey: [CACHED_QUERIES.getPublicPlaylists],
@@ -79,20 +80,17 @@ export function useMutatePlaylist(userId?: string) {
     },
     onError: (_error, { playlistId }, context) => {
       if (context?.previousPlaylists) {
-        queryClient.setQueryData(
-          [CACHED_QUERIES.playlists],
-          context.previousPlaylists,
-        );
+        queryClient.setQueryData(playlistsKey, context.previousPlaylists);
       }
       if (context) {
         if (context.previousPlaylist !== undefined) {
           queryClient.setQueryData(
-            [CACHED_QUERIES.playlistById, playlistId],
+            queryKeys.playlistById(playlistId),
             context.previousPlaylist,
           );
         } else {
           queryClient.removeQueries({
-            queryKey: [CACHED_QUERIES.playlistById, playlistId],
+            queryKey: queryKeys.playlistById(playlistId),
             exact: true,
           });
         }
@@ -115,34 +113,33 @@ export function useMutatePlaylist(userId?: string) {
     },
     onMutate: async ({ playlistId, title }) => {
       await queryClient.cancelQueries({
-        queryKey: [CACHED_QUERIES.playlists],
+        queryKey: playlistsKey,
       });
       await queryClient.cancelQueries({
-        queryKey: [CACHED_QUERIES.playlistById, playlistId],
+        queryKey: queryKeys.playlistById(playlistId),
       });
 
-      const previousPlaylists = queryClient.getQueryData<Playlist[]>([
-        CACHED_QUERIES.playlists,
-      ]);
-      const previousPlaylist = queryClient.getQueryData<Playlist>([
-        CACHED_QUERIES.playlistById,
-        playlistId,
-      ]);
+      const previousPlaylists = queryClient.getQueryData<Playlist[]>(
+        playlistsKey,
+      );
+      const previousPlaylist = queryClient.getQueryData<Playlist>(
+        queryKeys.playlistById(playlistId),
+      );
 
-      queryClient.setQueryData<Playlist[]>([CACHED_QUERIES.playlists], (old) =>
+      queryClient.setQueryData<Playlist[]>(playlistsKey, (old) =>
         (old || []).map((p) => (p.id === playlistId ? { ...p, title } : p)),
       );
       queryClient.setQueryData<Playlist>(
-        [CACHED_QUERIES.playlistById, playlistId],
+        queryKeys.playlistById(playlistId),
         (old) => (old ? { ...old, title } : old),
       );
 
       return { previousPlaylists, previousPlaylist };
     },
     onSuccess: ({ playlistId }) => {
-      queryClient.invalidateQueries({ queryKey: [CACHED_QUERIES.playlists] });
+      queryClient.invalidateQueries({ queryKey: playlistsKey });
       queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.playlistById, playlistId],
+        queryKey: queryKeys.playlistById(playlistId),
       });
       queryClient.invalidateQueries({
         queryKey: [CACHED_QUERIES.getPublicPlaylists],
@@ -150,20 +147,17 @@ export function useMutatePlaylist(userId?: string) {
     },
     onError: (_error, { playlistId }, context) => {
       if (context?.previousPlaylists) {
-        queryClient.setQueryData(
-          [CACHED_QUERIES.playlists],
-          context.previousPlaylists,
-        );
+        queryClient.setQueryData(playlistsKey, context.previousPlaylists);
       }
       if (context) {
         if (context.previousPlaylist !== undefined) {
           queryClient.setQueryData(
-            [CACHED_QUERIES.playlistById, playlistId],
+            queryKeys.playlistById(playlistId),
             context.previousPlaylist,
           );
         } else {
           queryClient.removeQueries({
-            queryKey: [CACHED_QUERIES.playlistById, playlistId],
+            queryKey: queryKeys.playlistById(playlistId),
             exact: true,
           });
         }
@@ -186,37 +180,36 @@ export function useMutatePlaylist(userId?: string) {
     },
     onMutate: async ({ playlistId }) => {
       await queryClient.cancelQueries({
-        queryKey: [CACHED_QUERIES.playlists],
+        queryKey: playlistsKey,
       });
       await queryClient.cancelQueries({
-        queryKey: [CACHED_QUERIES.playlistById, playlistId],
+        queryKey: queryKeys.playlistById(playlistId),
       });
 
-      const previousPlaylists = queryClient.getQueryData<Playlist[]>([
-        CACHED_QUERIES.playlists,
-      ]);
-      const previousPlaylist = queryClient.getQueryData<Playlist | null>([
-        CACHED_QUERIES.playlistById,
-        playlistId,
-      ]);
+      const previousPlaylists = queryClient.getQueryData<Playlist[]>(
+        playlistsKey,
+      );
+      const previousPlaylist = queryClient.getQueryData<Playlist | null>(
+        queryKeys.playlistById(playlistId),
+      );
 
-      queryClient.setQueryData<Playlist[]>([CACHED_QUERIES.playlists], (old) =>
+      queryClient.setQueryData<Playlist[]>(playlistsKey, (old) =>
         (old || []).filter((p) => p.id !== playlistId),
       );
       queryClient.setQueryData<Playlist | null>(
-        [CACHED_QUERIES.playlistById, playlistId],
+        queryKeys.playlistById(playlistId),
         null,
       );
 
       return { previousPlaylists, previousPlaylist };
     },
     onSuccess: ({ playlistId }) => {
-      queryClient.invalidateQueries({ queryKey: [CACHED_QUERIES.playlists] });
+      queryClient.invalidateQueries({ queryKey: playlistsKey });
       queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.playlistById, playlistId],
+        queryKey: queryKeys.playlistById(playlistId),
       });
       queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.playlistSongs, playlistId],
+        queryKey: queryKeys.playlistSongs(playlistId),
       });
       queryClient.invalidateQueries({
         queryKey: [CACHED_QUERIES.getPublicPlaylists],
@@ -224,20 +217,17 @@ export function useMutatePlaylist(userId?: string) {
     },
     onError: (_error, { playlistId }, context) => {
       if (context?.previousPlaylists) {
-        queryClient.setQueryData(
-          [CACHED_QUERIES.playlists],
-          context.previousPlaylists,
-        );
+        queryClient.setQueryData(playlistsKey, context.previousPlaylists);
       }
       if (context) {
         if (context.previousPlaylist !== undefined) {
           queryClient.setQueryData(
-            [CACHED_QUERIES.playlistById, playlistId],
+            queryKeys.playlistById(playlistId),
             context.previousPlaylist,
           );
         } else {
           queryClient.removeQueries({
-            queryKey: [CACHED_QUERIES.playlistById, playlistId],
+            queryKey: queryKeys.playlistById(playlistId),
             exact: true,
           });
         }

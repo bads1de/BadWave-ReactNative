@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import addPlaylistSong from "@/actions/playlist/addPlaylistSong";
 import deletePlaylistSong from "@/actions/playlist/deletePlaylistSong";
 import { CACHED_QUERIES } from "@/constants";
+import { queryKeys } from "@/constants/queryKeys";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
 import {
   AUTH_ERRORS,
@@ -53,7 +54,7 @@ export function useMutatePlaylistSong(userId?: string) {
       queryKey: playlistSongsKey(playlistId),
     });
     queryClient.invalidateQueries({
-      queryKey: [CACHED_QUERIES.playlists],
+      queryKey: userId ? queryKeys.playlists(userId) : [CACHED_QUERIES.playlists],
     });
     queryClient.invalidateQueries({
       queryKey: [CACHED_QUERIES.playlistStatus, songId],

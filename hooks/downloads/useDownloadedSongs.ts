@@ -36,6 +36,7 @@ export function useDownloadedSongs() {
     },
     // ダウンロード済み曲リストは頻繁に変わる可能性があるので、staleTimeを短めに設定
     staleTime: 1000 * 30, // 30秒
+    networkMode: "always",
   });
 
   return {

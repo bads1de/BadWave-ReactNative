@@ -50,6 +50,10 @@ jest.mock("@/hooks/audio/useAudioPlayer", () => ({
   usePlayControls: jest.fn(),
 }));
 
+jest.mock("@/hooks/audio/useActiveTrackSync", () => ({
+  useActiveTrackSync: jest.fn(),
+}));
+
 jest.mock("@/hooks/stores/useAudioStore", () => ({
   useAudioStore: jest.fn(),
 }));
@@ -67,6 +71,7 @@ const {
   useIsPlaying,
   usePlayControls,
 } = require("@/hooks/audio/useAudioPlayer");
+const { useActiveTrackSync } = require("@/hooks/audio/useActiveTrackSync");
 const { useAudioStore } = require("@/hooks/stores/useAudioStore");
 const { usePlayerStore } = require("@/hooks/stores/usePlayerStore");
 const { useOnRepeatStore } = require("@/hooks/stores/useOnRepeatStore");
@@ -125,6 +130,7 @@ describe("PlayerContainer", () => {
   it("renders MiniPlayer when showPlayer is false", () => {
     const { getByTestId, queryByTestId } = render(<PlayerContainer />);
 
+    expect(useActiveTrackSync).toHaveBeenCalledTimes(1);
     expect(getByTestId("mini-player")).toBeTruthy();
     expect(queryByTestId("full-player")).toBeNull();
   });

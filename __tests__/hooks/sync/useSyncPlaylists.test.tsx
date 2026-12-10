@@ -72,6 +72,14 @@ describe("useSyncPlaylists", () => {
     });
     supabase.from = mockFrom;
 
+    const mockDelete = jest.fn().mockReturnValue({
+      where: jest.fn().mockResolvedValue(undefined),
+    });
+    const mockTransaction = jest.fn().mockImplementation(async (callback) => {
+      await callback({ delete: mockDelete });
+    });
+    db.transaction = mockTransaction;
+
     const { result } = renderHook(() => useSyncPlaylists("user-123"), {
       wrapper: createWrapper(),
     });
@@ -84,6 +92,8 @@ describe("useSyncPlaylists", () => {
       expect(result.current.isSyncing).toBe(false);
     });
 
+    expect(mockTransaction).toHaveBeenCalled();
+    expect(mockDelete).toHaveBeenCalled();
     expect(result.current.syncedCount).toBe(0);
   });
 
@@ -298,5 +308,60 @@ describe("useSyncPlaylists", () => {
     });
 
     expect(result.current.syncError).toBeDefined();
+  });
+
+  it("リモートから削除されたプレイリストを userId スコープで差分削除する", async () => {
+    const mockRemotePlaylists = [
+      {
+        id: "playlist-keep",
+        user_id: "user-123",
+        title: "Keep",
+        image_path: null,
+        is_public: false,
+        created_at: "2024-01-01T00:00:00Z",
+        playlist_songs: [],
+      },
+    ];
+
+    supabase.from = jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        eq: jest.fn().mockResolvedValue({
+          data: mockRemotePlaylists,
+          error: null,
+        }),
+      }),
+    });
+
+    const deletedTables: unknown[] = [];
+    const mockInsert = jest.fn().mockReturnValue({
+      values: jest.fn().mockReturnValue({
+        onConflictDoUpdate: jest.fn().mockResolvedValue(undefined),
+      }),
+    });
+    const mockDelete = jest.fn().mockImplementation((table) => {
+      deletedTables.push(table);
+      return {
+        where: jest.fn().mockResolvedValue(undefined),
+      };
+    });
+    db.transaction = jest.fn().mockImplementation(async (callback) => {
+      await callback({ insert: mockInsert, delete: mockDelete });
+    });
+
+    const { result } = renderHook(() => useSyncPlaylists("user-123"), {
+      wrapper: createWrapper(),
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    const { playlists: playlistsSchema, playlistSongs: playlistSongsSchema } =
+      require("@/lib/db/schema");
+    expect(deletedTables).toContain(playlistSongsSchema);
+    expect(deletedTables).toContain(playlistsSchema);
+    await waitFor(() => {
+      expect(result.current.syncedCount).toBe(1);
+    });
   });
 });

@@ -16,7 +16,7 @@ export function useSyncRecommendations(userId?: string) {
     queryKey: [CACHED_QUERIES.getRecommendations, userId, "sync"],
     queryFn: async () => {
       if (!userId) {
-        return { synced: 0 };
+        return { synced: 0, skipped: true };
       }
 
       const recData = await runQuery(
@@ -28,7 +28,11 @@ export function useSyncRecommendations(userId?: string) {
         { purpose: "read" },
       );
 
-      if (!recData || recData.length === 0) {
+      if (!recData) {
+        return { synced: 0, skipped: true };
+      }
+
+      if (recData.length === 0) {
         return { synced: 0 };
       }
 

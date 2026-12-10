@@ -55,7 +55,7 @@ describe("useMutatePlaylist", () => {
 
     expect(togglePublicPlaylist).toHaveBeenCalledWith("p1", "u1", true);
     expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: [CACHED_QUERIES.playlists],
+      queryKey: [CACHED_QUERIES.playlists, "user", "u1"],
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: [CACHED_QUERIES.playlistById, "p1"],
@@ -80,7 +80,7 @@ describe("useMutatePlaylist", () => {
 
     expect(renamePlaylist).toHaveBeenCalledWith("p1", "new title", "u1");
     expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: [CACHED_QUERIES.playlists],
+      queryKey: [CACHED_QUERIES.playlists, "user", "u1"],
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: [CACHED_QUERIES.playlistById, "p1"],
@@ -133,7 +133,7 @@ describe("useMutatePlaylist", () => {
     describe("togglePublic", () => {
       it("mutate呼び出し時に即座にキャッシュが更新される（playlists）", async () => {
         // 初期状態: プレイリスト一覧に is_public: false のプレイリストがある
-        queryClient.setQueryData([CACHED_QUERIES.playlists], [
+        queryClient.setQueryData([CACHED_QUERIES.playlists, "user", "u1"], [
           { id: "p1", title: "Playlist 1", is_public: false, userId: "u1" },
         ]);
         queryClient.setQueryData([CACHED_QUERIES.playlistById, "p1"], {
@@ -164,6 +164,8 @@ describe("useMutatePlaylist", () => {
         await waitFor(() => {
           const playlists = queryClient.getQueryData<any[]>([
             CACHED_QUERIES.playlists,
+            "user",
+            "u1",
           ]);
           expect(playlists?.[0].is_public).toBe(true);
         });
@@ -179,7 +181,7 @@ describe("useMutatePlaylist", () => {
       });
 
       it("エラー時に playlistById もロールバックされる", async () => {
-        queryClient.setQueryData([CACHED_QUERIES.playlists], [
+        queryClient.setQueryData([CACHED_QUERIES.playlists, "user", "u1"], [
           { id: "p1", title: "Playlist 1", is_public: false, userId: "u1" },
         ]);
         queryClient.setQueryData([CACHED_QUERIES.playlistById, "p1"], {
@@ -212,7 +214,7 @@ describe("useMutatePlaylist", () => {
       });
 
       it("エラー時にキャッシュがロールバックされる", async () => {
-        queryClient.setQueryData([CACHED_QUERIES.playlists], [
+        queryClient.setQueryData([CACHED_QUERIES.playlists, "user", "u1"], [
           { id: "p1", title: "Playlist 1", is_public: false, userId: "u1" },
         ]);
 
@@ -233,6 +235,8 @@ describe("useMutatePlaylist", () => {
         await waitFor(() => {
           const playlists = queryClient.getQueryData<any[]>([
             CACHED_QUERIES.playlists,
+            "user",
+            "u1",
           ]);
           expect(playlists?.[0].is_public).toBe(false);
         });
@@ -241,7 +245,7 @@ describe("useMutatePlaylist", () => {
 
     describe("rename", () => {
       it("mutate呼び出し時に即座にキャッシュが更新される（playlists）", async () => {
-        queryClient.setQueryData([CACHED_QUERIES.playlists], [
+        queryClient.setQueryData([CACHED_QUERIES.playlists, "user", "u1"], [
           { id: "p1", title: "Old Title", isPublic: false, userId: "u1" },
         ]);
         queryClient.setQueryData([CACHED_QUERIES.playlistById, "p1"], {
@@ -270,13 +274,15 @@ describe("useMutatePlaylist", () => {
         await waitFor(() => {
           const playlists = queryClient.getQueryData<any[]>([
             CACHED_QUERIES.playlists,
+            "user",
+            "u1",
           ]);
           expect(playlists?.[0].title).toBe("New Title");
         });
       });
 
       it("エラー時にキャッシュがロールバックされる", async () => {
-        queryClient.setQueryData([CACHED_QUERIES.playlists], [
+        queryClient.setQueryData([CACHED_QUERIES.playlists, "user", "u1"], [
           { id: "p1", title: "Old Title", isPublic: false, userId: "u1" },
         ]);
 
@@ -296,6 +302,8 @@ describe("useMutatePlaylist", () => {
         await waitFor(() => {
           const playlists = queryClient.getQueryData<any[]>([
             CACHED_QUERIES.playlists,
+            "user",
+            "u1",
           ]);
           expect(playlists?.[0].title).toBe("Old Title");
         });
@@ -304,7 +312,7 @@ describe("useMutatePlaylist", () => {
 
     describe("remove", () => {
       it("mutate呼び出し時に即座にキャッシュからプレイリストが削除される", async () => {
-        queryClient.setQueryData([CACHED_QUERIES.playlists], [
+        queryClient.setQueryData([CACHED_QUERIES.playlists, "user", "u1"], [
           { id: "p1", title: "Playlist 1", isPublic: false, userId: "u1" },
           { id: "p2", title: "Playlist 2", isPublic: true, userId: "u1" },
         ]);
@@ -325,6 +333,8 @@ describe("useMutatePlaylist", () => {
         await waitFor(() => {
           const playlists = queryClient.getQueryData<any[]>([
             CACHED_QUERIES.playlists,
+            "user",
+            "u1",
           ]);
           expect(playlists?.length).toBe(1);
           expect(playlists?.[0].id).toBe("p2");
@@ -336,7 +346,7 @@ describe("useMutatePlaylist", () => {
           { id: "p1", title: "Playlist 1", isPublic: false, userId: "u1" },
           { id: "p2", title: "Playlist 2", isPublic: true, userId: "u1" },
         ];
-        queryClient.setQueryData([CACHED_QUERIES.playlists], initialPlaylists);
+        queryClient.setQueryData([CACHED_QUERIES.playlists, "user", "u1"], initialPlaylists);
 
         deletePlaylist.mockRejectedValue(new Error("Network error"));
 
@@ -351,6 +361,8 @@ describe("useMutatePlaylist", () => {
         await waitFor(() => {
           const playlists = queryClient.getQueryData<any[]>([
             CACHED_QUERIES.playlists,
+            "user",
+            "u1",
           ]);
           expect(playlists?.length).toBe(2);
         });

@@ -16,7 +16,7 @@ export function useSyncLikedSongs(userId?: string) {
     queryKey: [CACHED_QUERIES.likedSongs, "sync", userId],
     queryFn: async () => {
       if (!userId) {
-        return { synced: 0 };
+        return { synced: 0, skipped: true };
       }
 
       const remoteLikes = await runQuery(
@@ -28,7 +28,11 @@ export function useSyncLikedSongs(userId?: string) {
         { purpose: "read" },
       );
 
-      if (!remoteLikes || remoteLikes.length === 0) {
+      if (!remoteLikes) {
+        return { synced: 0, skipped: true };
+      }
+
+      if (remoteLikes.length === 0) {
         await db.transaction(async (tx) => {
           await tx.delete(likedSongs).where(eq(likedSongs.userId, userId));
         });

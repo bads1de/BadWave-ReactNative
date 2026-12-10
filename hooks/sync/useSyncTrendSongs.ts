@@ -28,7 +28,11 @@ export function useSyncTrendSongs(
         { purpose: "read" },
       );
 
-      if (!trendData || trendData.length === 0) {
+      if (!trendData) {
+        return { synced: 0, skipped: true };
+      }
+
+      if (trendData.length === 0) {
         return { synced: 0 };
       }
 
