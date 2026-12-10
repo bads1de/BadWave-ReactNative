@@ -141,10 +141,10 @@ describe("useDownloadStatus", () => {
       mockSong
     );
 
-    // 非同期処理の完了を待つ
     await waitFor(() => {
-      expect(result.current.isSuccess).toBe(true);
+      expect(result.current.isError).toBe(true);
     });
+    expect(result.current.error?.message).toBe("Download failed");
   });
 
   it("useDeleteDownloadedSong handles deletion failure", async () => {
@@ -163,10 +163,10 @@ describe("useDownloadStatus", () => {
 
     expect(mockOfflineStorageService.deleteSong).toHaveBeenCalledWith("song-1");
 
-    // 非同期処理の完了を待つ
     await waitFor(() => {
-      expect(result.current.isSuccess).toBe(true);
+      expect(result.current.isError).toBe(true);
     });
+    expect(result.current.error?.message).toBe("Deletion failed");
   });
 });
 

@@ -52,15 +52,33 @@ const createWrapper = () => {
 describe("useBulkDownload", () => {
   let mockOfflineService: {
     isSongDownloaded: jest.Mock;
+    getSongPathsBatch: jest.Mock;
     downloadSong: jest.Mock;
     deleteSong: jest.Mock;
+  };
+
+  const setBatchDownloaded = (downloadedIds: string[]) => {
+    const map = new Map<
+      string,
+      { localPath: string | null; originalPath: string | null }
+    >();
+    for (const song of mockSongs) {
+      map.set(song.id, {
+        localPath: downloadedIds.includes(song.id)
+          ? `/local/${song.id}.mp3`
+          : null,
+        originalPath: song.song_path,
+      });
+    }
+    mockOfflineService.getSongPathsBatch.mockResolvedValue(map);
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
 
     mockOfflineService = {
-      isSongDownloaded: jest.fn(),
+      isSongDownloaded: jest.fn().mockResolvedValue(false),
+      getSongPathsBatch: jest.fn().mockResolvedValue(new Map()),
       downloadSong: jest.fn(),
       deleteSong: jest.fn(),
     };
@@ -108,10 +126,7 @@ describe("useBulkDownload", () => {
     });
 
     it("一部ダウンロード済みの場合、status が 'partial' である", async () => {
-      mockOfflineService.isSongDownloaded
-        .mockResolvedValueOnce(true) // song1: downloaded
-        .mockResolvedValueOnce(false) // song2: not downloaded
-        .mockResolvedValueOnce(false); // song3: not downloaded
+      setBatchDownloaded(["song1"]);
 
       const { result } = renderHook(() => useBulkDownload(mockSongs), {
         wrapper: createWrapper(),
@@ -123,7 +138,7 @@ describe("useBulkDownload", () => {
     });
 
     it("全曲ダウンロード済みの場合、status が 'all' である", async () => {
-      mockOfflineService.isSongDownloaded.mockResolvedValue(true);
+      setBatchDownloaded(["song1", "song2", "song3"]);
 
       const { result } = renderHook(() => useBulkDownload(mockSongs), {
         wrapper: createWrapper(),
@@ -135,10 +150,7 @@ describe("useBulkDownload", () => {
     });
 
     it("ダウンロード済み曲数が正しく計算される", async () => {
-      mockOfflineService.isSongDownloaded
-        .mockResolvedValueOnce(true)
-        .mockResolvedValueOnce(true)
-        .mockResolvedValueOnce(false);
+      setBatchDownloaded(["song1", "song2"]);
 
       const { result } = renderHook(() => useBulkDownload(mockSongs), {
         wrapper: createWrapper(),
@@ -153,13 +165,7 @@ describe("useBulkDownload", () => {
 
   describe("一括ダウンロード", () => {
     it("startDownload を呼ぶと未ダウンロード曲のダウンロードが開始される", async () => {
-      // isSongDownloaded は初期チェックと startDownload 内の両方で呼ばれる
-      // 各曲に対して一貫した結果を返すように実装
-      mockOfflineService.isSongDownloaded.mockImplementation(
-        async (songId: string) => {
-          return songId === "song1"; // song1 のみダウンロード済み
-        }
-      );
+      setBatchDownloaded(["song1"]);
 
       mockOfflineService.downloadSong.mockResolvedValue({ success: true });
 
@@ -183,6 +189,41 @@ describe("useBulkDownload", () => {
       expect(mockOfflineService.downloadSong).toHaveBeenCalledWith(
         mockSongs[2]
       );
+      expect(mockOfflineService.getSongPathsBatch).toHaveBeenCalled();
+      expect(mockOfflineService.isSongDownloaded).not.toHaveBeenCalled();
+    });
+
+    it("状態反映前でも連続して startDownload を呼ぶと二重実行されない", async () => {
+      setBatchDownloaded([]);
+      let resolveFirst!: (val: { success: boolean }) => void;
+      mockOfflineService.downloadSong.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      );
+
+      const { result } = renderHook(() => useBulkDownload([mockSongs[0]]), {
+        wrapper: createWrapper(),
+      });
+
+      await waitFor(() => {
+        expect(mockOfflineService.getSongPathsBatch).toHaveBeenCalledTimes(1);
+      });
+
+      let p1!: Promise<void>;
+      let p2!: Promise<void>;
+      await act(async () => {
+        p1 = result.current.startDownload();
+        p2 = result.current.startDownload();
+      });
+
+      resolveFirst({ success: true });
+      await act(async () => {
+        await Promise.all([p1, p2]);
+      });
+
+      expect(mockOfflineService.downloadSong).toHaveBeenCalledTimes(1);
     });
 
     it("ダウンロード中は isDownloading が true になる", async () => {
@@ -244,7 +285,7 @@ describe("useBulkDownload", () => {
 
   describe("一括削除", () => {
     it("startDelete を呼ぶと全曲の削除が開始される", async () => {
-      mockOfflineService.isSongDownloaded.mockResolvedValue(true);
+      setBatchDownloaded(["song1", "song2", "song3"]);
       mockOfflineService.deleteSong.mockResolvedValue({ success: true });
 
       const { result } = renderHook(() => useBulkDownload(mockSongs), {
@@ -330,14 +371,48 @@ describe("useBulkDownload", () => {
   });
 
   describe("空のリスト", () => {
-    it("曲リストが空の場合、status が 'all' である", async () => {
+    it("曲リストが空の場合、status が 'none' である", async () => {
       const { result } = renderHook(() => useBulkDownload([]), {
         wrapper: createWrapper(),
       });
 
       await waitFor(() => {
-        expect(result.current.status).toBe("all");
+        expect(result.current.status).toBe("none");
       });
+    });
+
+    it("ダウンロード中にアンマウントされると残りのダウンロードを中断する", async () => {
+      setBatchDownloaded([]);
+      let resolveFirst!: (val: { success: boolean }) => void;
+      mockOfflineService.downloadSong.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      );
+
+      const { result, unmount } = renderHook(() => useBulkDownload(mockSongs), {
+        wrapper: createWrapper(),
+      });
+
+      await waitFor(() => {
+        expect(mockOfflineService.getSongPathsBatch).toHaveBeenCalledTimes(1);
+      });
+
+      let downloadPromise!: Promise<void>;
+      act(() => {
+        downloadPromise = result.current.startDownload();
+      });
+
+      await waitFor(() => {
+        expect(mockOfflineService.downloadSong).toHaveBeenCalledTimes(1);
+      });
+
+      unmount();
+      resolveFirst({ success: true });
+      await downloadPromise;
+
+      expect(mockOfflineService.downloadSong).toHaveBeenCalledTimes(1);
     });
   });
 });

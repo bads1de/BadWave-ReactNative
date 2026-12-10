@@ -2,8 +2,8 @@ import toggleLike from "@/actions/song/toggleLike";
 import { mockFunctions } from "@/__mocks__/supabase";
 
 jest.mock("@/lib/supabase", () => require("@/__mocks__/supabase"));
-jest.mock("@/lib/db/client", () => ({
-  db: {
+jest.mock("@/lib/db/client", () => {
+  const mockDb: any = {
     query: {
       songs: {
         findFirst: jest.fn(),
@@ -12,8 +12,10 @@ jest.mock("@/lib/db/client", () => ({
     insert: jest.fn(),
     delete: jest.fn(),
     update: jest.fn(),
-  },
-}));
+    transaction: jest.fn(async (cb: (tx: any) => Promise<void>) => cb(mockDb)),
+  };
+  return { db: mockDb };
+});
 jest.mock("@/lib/db/schema", () => ({
   likedSongs: {
     userId: "userId",
@@ -27,6 +29,10 @@ jest.mock("@/lib/db/schema", () => ({
 jest.mock("drizzle-orm", () => ({
   and: jest.fn((...conditions) => conditions),
   eq: jest.fn((field, value) => ({ field, value })),
+  sql: jest.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
+    strings,
+    values,
+  })),
 }));
 jest.mock("@/lib/utils/retry", () => ({
   // 実装と同じく、result.error は例外化する
@@ -55,6 +61,10 @@ const mockSet = jest.fn();
 const mockWhere = jest.fn();
 const mockFinalDeleteEq = jest.fn();
 const mockDeleteEq = jest.fn();
+const mockOnConflictDoNothing = jest.fn().mockResolvedValue(undefined);
+const mockInsertValues = jest.fn(() => ({
+  onConflictDoNothing: mockOnConflictDoNothing,
+}));
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -71,7 +81,7 @@ beforeEach(() => {
   mockSet.mockReturnValue({ where: mockWhere });
   mockWhere.mockResolvedValue(undefined);
   db.update.mockReturnValue({ set: mockSet });
-  db.insert.mockReturnValue({ values: jest.fn().mockResolvedValue(undefined) });
+  db.insert.mockReturnValue({ values: mockInsertValues });
   db.delete.mockReturnValue({ where: mockWhere });
 });
 
@@ -91,7 +101,9 @@ describe("toggleLike", () => {
       song_id: songId,
       increment_value: 1,
     });
+    expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(db.insert).toHaveBeenCalled();
+    expect(mockOnConflictDoNothing).toHaveBeenCalled();
     expect(db.update).toHaveBeenCalled();
   });
 
@@ -106,6 +118,7 @@ describe("toggleLike", () => {
       song_id: songId,
       increment_value: -1,
     });
+    expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(db.delete).toHaveBeenCalled();
     expect(db.update).toHaveBeenCalled();
   });

@@ -32,7 +32,7 @@ jest.mock("@/lib/supabase", () => {
 });
 
 jest.mock("@/lib/db/client", () => {
-  const chain = {
+  const chain: any = {
     select: jest.fn().mockReturnThis(),
     insert: jest.fn().mockReturnThis(),
     delete: jest.fn().mockReturnThis(),
@@ -44,6 +44,8 @@ jest.mock("@/lib/db/client", () => {
     orderBy: jest.fn().mockReturnThis(),
     set: jest.fn().mockReturnThis(),
     values: jest.fn().mockReturnThis(),
+    onConflictDoNothing: jest.fn().mockReturnThis(),
+    transaction: jest.fn(async (cb: (tx: any) => Promise<void>) => cb(chain)),
     query: {
       songs: {
         // @ts-expect-error jest mock type limitation
@@ -69,6 +71,7 @@ jest.mock("drizzle-orm", () => ({
   eq: jest.fn(),
   and: jest.fn(),
   desc: jest.fn(),
+  sql: jest.fn(),
 }));
 
 jest.mock("@/hooks/common/useNetworkStatus", () => ({
@@ -173,7 +176,9 @@ describe("useLikeMutation", () => {
 
     // DBモックのセットアップ
     (db.insert as jest.Mock).mockReturnThis();
-    (db.values as jest.Mock).mockReturnValue(Promise.resolve({}));
+    (db.values as jest.Mock).mockReturnValue({
+      onConflictDoNothing: jest.fn(() => Promise.resolve({})),
+    });
     (db.update as jest.Mock).mockReturnThis();
     ((db as any).set as jest.Mock).mockReturnThis();
     ((db as any).where as jest.Mock).mockReturnValue(Promise.resolve({}));

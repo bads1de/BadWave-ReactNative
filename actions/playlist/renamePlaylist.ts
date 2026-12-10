@@ -3,6 +3,7 @@ import { SUPABASE_TABLES } from "@/constants";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { playlists } from "@/lib/db/schema";
+import { assertPlaylistOwnership } from "@/actions/playlist/assertPlaylistOwnership";
 import { runQuery } from "@/lib/utils/supabaseQuery";
 
 /**
@@ -27,6 +28,8 @@ const renamePlaylist = async (
   if (!newTitle.trim()) {
     throw new Error("プレイリスト名を入力してください");
   }
+
+  await assertPlaylistOwnership(playlistId, userId);
 
   await runQuery(async () =>
     supabase

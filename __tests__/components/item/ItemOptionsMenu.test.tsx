@@ -1,8 +1,9 @@
 import React from "react";
 import { StyleSheet } from "react-native";
-import { render } from "@testing-library/react-native";
+import { render, fireEvent } from "@testing-library/react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ItemOptionsSheet } from "@/components/item/ItemOptionsMenu";
+import Toast from "react-native-toast-message";
 import Song from "@/types";
 
 jest.mock("lucide-react-native", () => {
@@ -131,5 +132,60 @@ describe("ItemOptionsSheet", () => {
     );
 
     expect(queryByTestId("song-options-sheet")).toBeNull();
+  });
+
+  it("ダウンロード失敗時にエラーToastを表示する", () => {
+    const mockMutate = jest.fn((_, options) => {
+      options?.onError?.(new Error("Network error"));
+    });
+    const {
+      useDownloadStatus,
+      useDownloadSong,
+    } = require("@/hooks/downloads/useDownloadStatus");
+    useDownloadStatus.mockReturnValue({ data: false });
+    useDownloadSong.mockReturnValue({ mutate: mockMutate, isPending: false });
+
+    const { getByTestId } = render(
+      <ItemOptionsSheet song={mockSong} visible onClose={jest.fn()} />,
+    );
+
+    fireEvent.press(getByTestId("download-option"));
+
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "error",
+        text1: "ダウンロードに失敗しました",
+        text2: "Network error",
+      }),
+    );
+  });
+
+  it("削除失敗時にエラーToastを表示する", () => {
+    const mockDeleteMutate = jest.fn((_, options) => {
+      options?.onError?.(new Error("Delete error"));
+    });
+    const {
+      useDownloadStatus,
+      useDeleteDownloadedSong,
+    } = require("@/hooks/downloads/useDownloadStatus");
+    useDownloadStatus.mockReturnValue({ data: true });
+    useDeleteDownloadedSong.mockReturnValue({
+      mutate: mockDeleteMutate,
+      isPending: false,
+    });
+
+    const { getByTestId } = render(
+      <ItemOptionsSheet song={mockSong} visible onClose={jest.fn()} />,
+    );
+
+    fireEvent.press(getByTestId("delete-download-option"));
+
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "error",
+        text1: "削除に失敗しました",
+        text2: "Delete error",
+      }),
+    );
   });
 });

@@ -20,37 +20,51 @@ jest.mock("drizzle-orm", () => ({
 }));
 
 // モックのエイリアス
-const { mockFrom, mockUpdate, mockMatch } = mockFunctions;
+const { mockFrom, mockUpdate, mockMatch, mockSelect, mockEq, mockSingle } =
+  mockFunctions;
 const { db } = require("@/lib/db/client");
 const mockWhere = jest.fn();
 const mockSet = jest.fn(() => ({ where: mockWhere }));
 
-// モックの設定
-mockMatch.mockResolvedValue({ data: null, error: null });
-
 describe("renamePlaylist", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSingle.mockResolvedValue({ data: { id: "p1" }, error: null });
+    mockEq.mockReturnValue({ eq: mockEq, single: mockSingle });
+    mockSelect.mockReturnValue({ eq: mockEq });
+    mockMatch.mockResolvedValue({ data: null, error: null });
+    mockUpdate.mockReturnValue({ match: mockMatch });
+    mockFrom.mockReturnValue({ select: mockSelect, update: mockUpdate });
     db.update.mockReturnValue({ set: mockSet });
     mockWhere.mockResolvedValue(undefined);
   });
 
   it("正常にプレイリスト名を変更できる", async () => {
-    // モックの設定
-    mockMatch.mockResolvedValueOnce({ data: null, error: null });
-    mockUpdate.mockReturnValue({ match: mockMatch });
-    mockFrom.mockReturnValue({ update: mockUpdate });
-
-    // テスト実行
     await renamePlaylist("p1", "new title", "u1");
 
-    // 検証
     expect(mockFrom).toHaveBeenCalledWith("playlists");
     expect(mockUpdate).toHaveBeenCalledWith({ title: "new title" });
     expect(mockMatch).toHaveBeenCalledWith({ id: "p1", user_id: "u1" });
     expect(db.update).toHaveBeenCalled();
     expect(mockSet).toHaveBeenCalledWith({ title: "new title" });
     expect(mockWhere).toHaveBeenCalled();
+  });
+
+  it("userId が空の場合は例外を投げる", async () => {
+    await expect(renamePlaylist("p1", "new title", "")).rejects.toThrow();
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it("所有権がない場合は更新せず例外を投げる", async () => {
+    mockSingle.mockResolvedValueOnce({
+      data: null,
+      error: { message: "0 rows" },
+    });
+
+    await expect(renamePlaylist("p1", "new title", "attacker")).rejects.toThrow();
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
   });
 
   it("タイトルが空なら例外を投げる", async () => {
@@ -62,19 +76,14 @@ describe("renamePlaylist", () => {
   });
 
   it("updateでエラーが発生したら例外を投げる", async () => {
-    // モックの設定
     mockMatch.mockResolvedValueOnce({
       data: null,
       error: { message: "error" },
     });
-    mockUpdate.mockReturnValue({ match: mockMatch });
-    mockFrom.mockReturnValue({ update: mockUpdate });
 
-    // テスト実行と検証
     await expect(renamePlaylist("p1", "new title", "u1")).rejects.toThrow(
       "error"
     );
     expect(db.update).not.toHaveBeenCalled();
   });
 });
-

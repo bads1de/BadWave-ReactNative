@@ -3,11 +3,13 @@ import { mockFunctions } from "@/__mocks__/supabase";
 
 // supabaseのモックを設定
 jest.mock("@/lib/supabase", () => require("@/__mocks__/supabase"));
-jest.mock("@/lib/db/client", () => ({
-  db: {
+jest.mock("@/lib/db/client", () => {
+  const mockDb: any = {
     delete: jest.fn(),
-  },
-}));
+    transaction: jest.fn(async (cb: (tx: any) => Promise<void>) => cb(mockDb)),
+  };
+  return { db: mockDb };
+});
 jest.mock("@/lib/db/schema", () => ({
   playlists: {
     id: "id",
@@ -60,6 +62,7 @@ describe("deletePlaylist", () => {
     expect(mockEq).toHaveBeenCalledWith("playlist_id", playlistId);
     expect(mockEq).toHaveBeenCalledWith("id", playlistId);
     expect(mockEq).toHaveBeenCalledWith("user_id", userId);
+    expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(db.delete).toHaveBeenCalledTimes(2);
     expect(mockWhere).toHaveBeenCalledTimes(2);
   });

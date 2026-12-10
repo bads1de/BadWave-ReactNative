@@ -94,6 +94,29 @@ describe("useStorageInfo", () => {
     expect(mockOfflineStorageService.clearAllDownloads).toHaveBeenCalled();
   });
 
+  it("should reject when clearAllDownloads returns success: false", async () => {
+    mockOfflineStorageService.getDownloadedSongsSize.mockResolvedValue(5000000);
+    mockOfflineStorageService.getDownloadedSongs.mockResolvedValue([
+      { id: "1" },
+    ]);
+    mockOfflineStorageService.clearAllDownloads.mockResolvedValue({
+      success: false,
+      error: "Disk error",
+    });
+
+    const { result } = renderHook(() => useStorageInfo(), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    await expect(
+      act(async () => {
+        await result.current.deleteAllDownloads();
+      }),
+    ).rejects.toThrow("Disk error");
+  });
+
   it("should clear query cache when clearQueryCache is called", async () => {
     mockOfflineStorageService.getDownloadedSongsSize.mockResolvedValue(0);
     mockOfflineStorageService.getDownloadedSongs.mockResolvedValue([]);

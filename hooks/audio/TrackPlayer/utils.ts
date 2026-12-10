@@ -2,8 +2,11 @@
 import type { MediaItem } from "@rntp/player";
 import Song from "@/types";
 import { OfflineStorageService } from "@/services/OfflineStorageService";
+import type { SongPathInfo } from "@/actions/download/getSongPathsBatch";
 import * as FileSystem from "expo-file-system/legacy";
 import { getErrorMessage } from "@/lib/utils/error";
+
+const TRACK_CONVERSION_CONCURRENCY = 20;
 
 // グローバルインスタンス
 let offlineStorageService: OfflineStorageService;
@@ -18,11 +21,6 @@ export function getOfflineStorageService(): OfflineStorageService {
   }
   return offlineStorageService;
 }
-
-/**
- * バッチ取得したパス情報
- */
-type SongPathInfo = { localPath: string | null; originalPath: string | null };
 
 /**
  * 曲データをTrackPlayerのメディアアイテム形式に変換
@@ -63,12 +61,27 @@ export async function convertSongToTrack(
       }
     }
 
+    let localImagePath =
+      prefetchedPaths?.localImagePath ?? song.local_image_path ?? null;
+    if (localImagePath) {
+      const imgInfo = await FileSystem.getInfoAsync(localImagePath);
+      if (!imgInfo.exists) {
+        localImagePath = null;
+      }
+    }
+
+    const artworkUrl =
+      localImagePath ||
+      prefetchedPaths?.originalImagePath ||
+      song.image_path ||
+      "";
+
     const track: MediaItem = {
       mediaId: String(song.id || ""),
       url: localPath || remoteUrl || "", // ローカルパスがあればそれを使用、なければリモートURL
       title: song.title || "",
       artist: song.author || "",
-      artworkUrl: song.image_path || "",
+      artworkUrl,
       extras: { originalSong: song }, // 元のSongオブジェクトを保持
     };
     return track;
@@ -104,10 +117,15 @@ export async function convertToTracks(songs: Song[]): Promise<MediaItem[]> {
     songs.map((song) => song.id),
   );
 
-  // Promise.allを使用して並列処理
-  const tracks = await Promise.all(
-    songs.map((song) => convertSongToTrack(song, pathMap.get(song.id))),
-  );
+  // チャンク分割して並行 FileSystem アクセス数を制限する
+  const tracks: MediaItem[] = [];
+  for (let i = 0; i < songs.length; i += TRACK_CONVERSION_CONCURRENCY) {
+    const chunk = songs.slice(i, i + TRACK_CONVERSION_CONCURRENCY);
+    const converted = await Promise.all(
+      chunk.map((song) => convertSongToTrack(song, pathMap.get(song.id))),
+    );
+    tracks.push(...converted);
+  }
   return tracks;
 }
 

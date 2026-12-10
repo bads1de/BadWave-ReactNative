@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { supabase } from "@/lib/supabase";
 import { db } from "@/lib/db/client";
 import { likedSongs, songs } from "@/lib/db/schema";
@@ -8,14 +8,9 @@ import { runQuery } from "@/lib/utils/supabaseQuery";
 import { LIKE_ERRORS } from "@/constants/errorMessages";
 
 /**
- * いいねカウント更新のヘルパー関数（RPC版）
- * RPCでSupabaseを更新し、ローカルDBも同期
+ * Supabase の like_count をベストエフォートで更新する（RPC版）
  */
-async function updateLikeCount(songId: string, increment: number) {
-  // SupabaseのRPCでアトミックに更新（リトライ付き）
-  // リトライを使い切ると例外になるため、like_count の更新失敗は
-  // いいね本体の操作を妨げないよう、ここで握りつぶす
-  // （withSupabaseRetry は error を例外化するため、成功時は error なし）
+async function updateRemoteLikeCount(songId: string, increment: number) {
   try {
     await withSupabaseRetry(async () => {
       return await supabase.rpc("increment_like_count", {
@@ -26,20 +21,6 @@ async function updateLikeCount(songId: string, increment: number) {
   } catch (error) {
     console.warn("[Like] like_count RPC update failed:", error);
   }
-
-  // ローカルDBも更新（現在のカウントを取得して増減）
-  const localSong = await db.query.songs.findFirst({
-    where: eq(songs.id, songId),
-    columns: { likeCount: true },
-  });
-
-  const currentCount = localSong?.likeCount ?? 0;
-  const newLikeCount = Math.max(0, currentCount + increment);
-
-  await db
-    .update(songs)
-    .set({ likeCount: newLikeCount })
-    .where(eq(songs.id, songId));
 }
 
 /**
@@ -69,15 +50,23 @@ const toggleLike = async (
       { errorPrefix: LIKE_ERRORS.SUPABASE_DELETE_FAILED },
     );
 
-    // 2. like_count を更新
-    await updateLikeCount(songId, -1);
+    // 2. Supabase の like_count をベストエフォート更新
+    await updateRemoteLikeCount(songId, -1);
 
-    // 3. ローカルDBから削除（Supabase成功後）
-    await db
-      .delete(likedSongs)
-      .where(
-        and(eq(likedSongs.userId, userId), eq(likedSongs.songId, songId))
-      );
+    // 3. ローカルDB更新をトランザクションでアトミックに反映
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(likedSongs)
+        .where(
+          and(eq(likedSongs.userId, userId), eq(likedSongs.songId, songId))
+        );
+      await tx
+        .update(songs)
+        .set({
+          likeCount: sql`MAX(0, COALESCE(${songs.likeCount}, 0) + -1)`,
+        })
+        .where(eq(songs.id, songId));
+    });
   } else {
     // いいねを追加
     // 1. Supabase に追加（先に実行、リトライ付き）
@@ -90,14 +79,25 @@ const toggleLike = async (
       { errorPrefix: LIKE_ERRORS.SUPABASE_INSERT_FAILED },
     );
 
-    // 2. like_count を更新
-    await updateLikeCount(songId, 1);
+    // 2. Supabase の like_count をベストエフォート更新
+    await updateRemoteLikeCount(songId, 1);
 
-    // 3. ローカルDBに追加（Supabase成功後）
-    await db.insert(likedSongs).values({
-      userId,
-      songId,
-      likedAt: new Date().toISOString(),
+    // 3. ローカルDB更新をトランザクションでアトミックに反映
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(likedSongs)
+        .values({
+          userId,
+          songId,
+          likedAt: new Date().toISOString(),
+        })
+        .onConflictDoNothing();
+      await tx
+        .update(songs)
+        .set({
+          likeCount: sql`MAX(0, COALESCE(${songs.likeCount}, 0) + 1)`,
+        })
+        .where(eq(songs.id, songId));
     });
   }
 

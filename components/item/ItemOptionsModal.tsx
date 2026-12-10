@@ -69,12 +69,28 @@ function ItemOptionsModal({
       );
       return;
     }
-    downloadSong(song);
+    downloadSong(song, {
+      onError: (error) => {
+        Toast.show({
+          type: "error",
+          text1: "ダウンロードに失敗しました",
+          text2: error.message,
+        });
+      },
+    });
     handleCloseModal();
   };
 
   const handleDeleteDownload = () => {
-    deleteSong(song.id);
+    deleteSong(song.id, {
+      onError: (error) => {
+        Toast.show({
+          type: "error",
+          text1: "削除に失敗しました",
+          text2: error.message,
+        });
+      },
+    });
     handleCloseModal();
   };
 

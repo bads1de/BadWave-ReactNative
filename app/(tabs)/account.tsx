@@ -294,7 +294,11 @@ export default function AccountScreen() {
         isDestructive={true}
         onConfirm={async () => {
           setIsDeleteModalVisible(false);
-          await deleteAllDownloads();
+          try {
+            await deleteAllDownloads();
+          } catch {
+            Alert.alert("エラー", "ダウンロードの削除に失敗しました");
+          }
         }}
         onCancel={() => setIsDeleteModalVisible(false)}
       />

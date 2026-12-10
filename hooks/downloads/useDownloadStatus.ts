@@ -17,6 +17,7 @@ export function useDownloadStatus(songId: string) {
     },
     // ダウンロード状態は頻繁に変わらないので、staleTimeを長めに設定
     staleTime: 1000 * 60 * 5, // 5分
+    networkMode: "always",
   });
 }
 
@@ -31,7 +32,11 @@ export function useDownloadSong() {
     mutationKey: [CACHED_QUERIES.downloadStatus, "download"],
     mutationFn: async (song: Song) => {
       const offlineStorageService = getOfflineStorageService();
-      return offlineStorageService.downloadSong(song);
+      const result = await offlineStorageService.downloadSong(song);
+      if (!result.success) {
+        throw new Error(result.error || "ダウンロードに失敗しました");
+      }
+      return result;
     },
     onSuccess: (result, song) => {
       if (result.success) {
@@ -46,7 +51,7 @@ export function useDownloadSong() {
         });
         // ストレージサイズも更新
         queryClient.invalidateQueries({
-          queryKey: ["storageSize"],
+          queryKey: [CACHED_QUERIES.storageSize],
         });
       }
     },
@@ -64,7 +69,11 @@ export function useDeleteDownloadedSong() {
     mutationKey: [CACHED_QUERIES.downloadStatus, "delete"],
     mutationFn: async (songId: string) => {
       const offlineStorageService = getOfflineStorageService();
-      return offlineStorageService.deleteSong(songId);
+      const result = await offlineStorageService.deleteSong(songId);
+      if (!result.success) {
+        throw new Error(result.error || "削除に失敗しました");
+      }
+      return result;
     },
     onSuccess: (result, songId) => {
       if (result.success) {
@@ -79,7 +88,7 @@ export function useDeleteDownloadedSong() {
         });
         // ストレージサイズも更新
         queryClient.invalidateQueries({
-          queryKey: ["storageSize"],
+          queryKey: [CACHED_QUERIES.storageSize],
         });
       }
     },

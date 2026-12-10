@@ -5,6 +5,8 @@ import { songs } from "@/lib/db/schema";
 export interface SongPathInfo {
   localPath: string | null;
   originalPath: string | null;
+  localImagePath?: string | null;
+  originalImagePath?: string | null;
 }
 
 /** SQLite のバインド変数上限を避けるための1回あたりの取得件数 */
@@ -36,15 +38,24 @@ const getSongPathsBatch = async (
         id: songs.id,
         songPath: songs.songPath,
         originalSongPath: songs.originalSongPath,
+        imagePath: songs.imagePath,
+        originalImagePath: songs.originalImagePath,
       })
       .from(songs)
       .where(inArray(songs.id, batch));
 
     for (const row of rows) {
-      result.set(row.id, {
+      const entry: SongPathInfo = {
         localPath: row.songPath ?? null,
         originalPath: row.originalSongPath ?? null,
-      });
+      };
+      if (row.imagePath !== undefined) {
+        entry.localImagePath = row.imagePath ?? null;
+      }
+      if (row.originalImagePath !== undefined) {
+        entry.originalImagePath = row.originalImagePath ?? null;
+      }
+      result.set(row.id, entry);
     }
   }
 

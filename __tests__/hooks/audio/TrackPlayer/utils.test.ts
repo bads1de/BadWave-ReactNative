@@ -1,17 +1,19 @@
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import * as utils from "@/hooks/audio/TrackPlayer/utils";
+import * as FileSystem from "expo-file-system/legacy";
 
 import Song from "@/types";
 import { OfflineStorageService } from "@/services/OfflineStorageService";
 
 // OfflineStorageServiceのモック
+const mockSingletonGetSongPathsBatch = jest.fn(async () => new Map());
 jest.mock("@/services/OfflineStorageService", () => {
   return {
     OfflineStorageService: jest.fn().mockImplementation(() => ({
       getSongLocalPath: jest.fn(),
       isSongDownloaded: jest.fn(),
       // convertToTracks 内部の singleton も getSongPathsBatch を持つ必要がある
-      getSongPathsBatch: jest.fn(async () => new Map()),
+      getSongPathsBatch: mockSingletonGetSongPathsBatch,
     })),
   };
 });
@@ -357,6 +359,80 @@ describe("TrackPlayer utils", () => {
       const result = utils.shuffleArray(input);
       expect(result).toEqual([1]);
       expect(result).not.toBe(input);
+    });
+  });
+
+  describe("実実装でのオフラインアートワークと並列制限制御", () => {
+    it("prefetchedPaths.localImagePath が実在する場合はアートワークにもローカルパスを使う", async () => {
+      jest
+        .spyOn(FileSystem, "getInfoAsync")
+        .mockResolvedValue({ exists: true } as any);
+
+      const track = await utils.convertSongToTrack(mockSong, {
+        localPath: "/local/song-1.mp3",
+        originalPath: "https://example.com/song.mp3",
+        localImagePath: "/local/song-1_artwork.jpg",
+        originalImagePath: "https://example.com/original-image.jpg",
+      });
+
+      expect(track.url).toBe("/local/song-1.mp3");
+      expect(track.artworkUrl).toBe("/local/song-1_artwork.jpg");
+    });
+
+    it("prefetchedPaths.localImagePath がディスク上に存在しない場合は originalImagePath にフォールバックする", async () => {
+      jest
+        .spyOn(FileSystem, "getInfoAsync")
+        .mockImplementation(async (path: string) => {
+          if (path === "/local/song-1.mp3") {
+            return { exists: true } as any;
+          }
+          return { exists: false } as any;
+        });
+
+      const track = await utils.convertSongToTrack(mockSong, {
+        localPath: "/local/song-1.mp3",
+        originalPath: "https://example.com/song.mp3",
+        localImagePath: "/local/missing_artwork.jpg",
+        originalImagePath: "https://example.com/original-image.jpg",
+      });
+
+      expect(track.artworkUrl).toBe("https://example.com/original-image.jpg");
+    });
+
+    it("convertToTracks は 20 件チャンクで並行数を制限して変換する", async () => {
+      const manySongs = Array.from({ length: 25 }, (_, i) => ({
+        ...mockSong,
+        id: `song-${i}`,
+      }));
+
+      const pathMap = new Map(
+        manySongs.map((s) => [
+          s.id,
+          {
+            localPath: `/local/${s.id}.mp3`,
+            originalPath: s.song_path,
+          },
+        ]),
+      );
+      mockSingletonGetSongPathsBatch.mockResolvedValueOnce(pathMap);
+
+      let active = 0;
+      let maxActive = 0;
+      jest
+        .spyOn(FileSystem, "getInfoAsync")
+        .mockImplementation(async () => {
+          active++;
+          maxActive = Math.max(maxActive, active);
+          await new Promise((r) => setTimeout(r, 10));
+          active--;
+          return { exists: true } as any;
+        });
+
+      const tracks = await utils.convertToTracks(manySongs);
+
+      expect(tracks).toHaveLength(25);
+      expect(maxActive).toBeLessThanOrEqual(20);
+      expect(maxActive).toBeGreaterThan(1);
     });
   });
 });

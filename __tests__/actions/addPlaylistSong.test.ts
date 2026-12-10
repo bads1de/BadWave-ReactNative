@@ -23,6 +23,8 @@ jest.mock("@/actions/playlist/updatePlaylistImage");
 const { mockFrom, mockInsert, mockSelect, mockEq, mockSingle } = mockFunctions;
 const { db } = require("@/lib/db/client");
 const mockLocalInsert = jest.fn();
+const mockInsertSingle = jest.fn();
+const mockInsertSelect = jest.fn(() => ({ single: mockInsertSingle }));
 
 // テスト前にモックを設定
 beforeEach(() => {
@@ -33,7 +35,11 @@ beforeEach(() => {
   mockSingle.mockResolvedValue({ data: { id: "playlist123" }, error: null });
   mockEq.mockReturnValue({ eq: mockEq, single: mockSingle });
   mockSelect.mockReturnValue({ eq: mockEq });
-  mockInsert.mockResolvedValue({ data: null, error: null });
+  mockInsertSingle.mockResolvedValue({
+    data: { id: "server-row-1", created_at: "2025-01-01T00:00:00Z" },
+    error: null,
+  });
+  mockInsert.mockReturnValue({ select: mockInsertSelect });
   mockFrom.mockReturnValue({ select: mockSelect, insert: mockInsert });
   (getSongById as jest.Mock).mockImplementation(async () => ({
     id: "s1",
@@ -62,12 +68,12 @@ describe("addPlaylistSong", () => {
       song_type: "regular",
     });
     expect(db.insert).toHaveBeenCalledWith("playlist_songs");
-    expect(mockLocalInsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        playlistId,
-        songId,
-      }),
-    );
+    expect(mockLocalInsert).toHaveBeenCalledWith({
+      id: "server-row-1",
+      playlistId,
+      songId,
+      addedAt: "2025-01-01T00:00:00Z",
+    });
     expect(getSongById).toHaveBeenCalledWith(songId);
     expect(updatePlaylistImage).toHaveBeenCalledWith(
       playlistId,
@@ -91,7 +97,7 @@ describe("addPlaylistSong", () => {
 
   it("曲追加時にエラーが発生した場合", async () => {
     // モックを設定
-    mockInsert.mockResolvedValueOnce({
+    mockInsertSingle.mockResolvedValueOnce({
       data: null,
       error: { message: "DB error" },
     });
@@ -100,6 +106,19 @@ describe("addPlaylistSong", () => {
     await expect(
       addPlaylistSong({ playlistId, userId, songId })
     ).rejects.toThrow("DB error");
+  });
+
+  it("サムネイル更新に失敗しても曲追加自体は成功する", async () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    (updatePlaylistImage as jest.Mock).mockRejectedValueOnce(
+      new Error("Image update failed"),
+    );
+
+    const res = await addPlaylistSong({ playlistId, userId, songId });
+
+    expect(res.playlistId).toBe(playlistId);
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
   });
 
   it("曲に画像がない場合", async () => {

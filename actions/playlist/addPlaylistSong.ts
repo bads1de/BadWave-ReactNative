@@ -4,8 +4,8 @@ import { db } from "@/lib/db/client";
 import { playlistSongs } from "@/lib/db/schema";
 import getSongById from "@/actions/song/getSongById";
 import updatePlaylistImage from "@/actions/playlist/updatePlaylistImage";
+import { assertPlaylistOwnership } from "@/actions/playlist/assertPlaylistOwnership";
 import { runQuery } from "@/lib/utils/supabaseQuery";
-import { AUTH_ERRORS, PLAYLIST_ERRORS } from "@/constants/errorMessages";
 
 /**
  * プレイリストに曲を追加する関数
@@ -37,48 +37,40 @@ const addPlaylistSong = async ({
   userId,
   songId,
 }: AddPlaylistSongProps) => {
-  if (!userId) {
-    throw new Error(AUTH_ERRORS.USER_ID_REQUIRED);
-  }
-
-  // 所有権チェック: 自分のプレイリストでなければ何も書き込まない。
-  // 注意: クライアント側チェックはなりすまし改変ビルドを防げないため、
-  // Supabase側でも RLS (auth.uid() = user_id) を必須にすること。
-  await runQuery(
-    async () =>
-      supabase
-        .from(SUPABASE_TABLES.playlists)
-        .select("id")
-        .eq("id", playlistId)
-        .eq("user_id", userId)
-        .single(),
-    { purpose: "read", errorPrefix: PLAYLIST_ERRORS.FORBIDDEN }
-  );
+  await assertPlaylistOwnership(playlistId, userId);
 
   // データベースにプレイリスト曲情報を挿入（エラー時は共通ヘルパーが throw する）
-  await runQuery(async () =>
-    supabase.from(SUPABASE_TABLES.playlistSongs).insert({
-      playlist_id: playlistId,
-      user_id: userId,
-      song_id: songId,
-      song_type: "regular", // 通常の曲タイプとして登録
-    }),
+  const inserted = await runQuery<{ id: string; created_at: string } | null>(
+    async () =>
+      supabase
+        .from(SUPABASE_TABLES.playlistSongs)
+        .insert({
+          playlist_id: playlistId,
+          user_id: userId,
+          song_id: songId,
+          song_type: "regular", // 通常の曲タイプとして登録
+        })
+        .select("id, created_at")
+        .single(),
   );
 
-  // ローカルファーストの表示に使う SQLite にも即時反映する
+  // ローカルファーストの表示に使う SQLite にもサーバー採番 ID で即時反映する
   await db.insert(playlistSongs).values({
-    id: `${playlistId}_${songId}_${Date.now()}`,
+    id: inserted?.id ?? `${playlistId}_${songId}_${Date.now()}`,
     playlistId,
     songId,
-    addedAt: new Date().toISOString(),
+    addedAt: inserted?.created_at ?? new Date().toISOString(),
   });
 
-  // 追加した曲の詳細情報を取得
-  const songData = await getSongById(songId);
-
-  // 曲に画像がある場合、プレイリストの画像を更新
-  if (songData?.image_path) {
-    await updatePlaylistImage(playlistId, songData.image_path, userId);
+  // 追加した曲の詳細情報とサムネイル更新はベストエフォート（失敗しても曲追加自体は維持）
+  let songData = null;
+  try {
+    songData = await getSongById(songId);
+    if (songData?.image_path) {
+      await updatePlaylistImage(playlistId, songData.image_path, userId);
+    }
+  } catch (imageError) {
+    console.warn("Failed to update playlist thumbnail:", imageError);
   }
 
   // プレイリストIDと曲データを返却

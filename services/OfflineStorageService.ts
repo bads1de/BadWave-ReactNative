@@ -43,6 +43,10 @@ export class OfflineStorageService {
   private readonly IMAGES_DIR =
     FileSystem.documentDirectory + "downloads/images/";
   private readonly MINIMUM_FREE_SPACE = 50 * 1024 * 1024; // 50MB
+  private readonly inFlightDownloads = new Map<
+    string,
+    Promise<{ success: boolean; error?: string }>
+  >();
 
   /**
    * ダウンロードディレクトリが存在することを確認
@@ -86,8 +90,9 @@ export class OfflineStorageService {
         return null;
       }
 
-      // 保存先のローカルパスを作成
-      const localPath = `${this.IMAGES_DIR}${songId}_artwork.jpg`;
+      // 保存先のローカルパスを作成（曲音声と同じくIDをサニタイズ）
+      const sanitizedId = songId.replace(/[^a-zA-Z0-9_-]/g, "_");
+      const localPath = `${this.IMAGES_DIR}${sanitizedId}_artwork.jpg`;
 
       // 既にダウンロード済みかチェック
       const fileInfo = await FileSystem.getInfoAsync(localPath);
@@ -127,11 +132,26 @@ export class OfflineStorageService {
   }
 
   /**
-   * 曲をダウンロードし、ローカルDBにパスを保存
+   * 曲をダウンロードし、ローカルDBにパスを保存（同一IDの同時ダウンロードを重複排除）
    * @param song ダウンロードする曲
    * @returns ダウンロード結果
    */
   async downloadSong(
+    song: Song,
+  ): Promise<{ success: boolean; error?: string }> {
+    const existing = this.inFlightDownloads.get(song.id);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = this.downloadSongInternal(song).finally(() => {
+      this.inFlightDownloads.delete(song.id);
+    });
+    this.inFlightDownloads.set(song.id, promise);
+    return promise;
+  }
+
+  private async downloadSongInternal(
     song: Song,
   ): Promise<{ success: boolean; error?: string }> {
     try {
@@ -158,11 +178,11 @@ export class OfflineStorageService {
 
       if (fileInfo.exists) {
         console.log(`Song already downloaded: ${song.title}`);
-        // DBの状態も念のため更新
+        // DBの状態も念のため更新（既存のアートワークパスは維持する）
         await setLocalPaths({
           songId: song.id,
           songPath: localPath,
-          imagePath: null,
+          imagePath: existingPaths.imagePath,
         });
         return { success: true };
       }
@@ -242,7 +262,7 @@ export class OfflineStorageService {
 
         if (fileInfo.exists) {
           try {
-            await FileSystem.deleteAsync(songPath);
+            await FileSystem.deleteAsync(songPath, { idempotent: true });
           } catch (unlinkError) {
             console.error("Error unlinking file:", unlinkError);
             // ファイル削除に失敗した場合はDBを更新せずエラーを返す
@@ -258,7 +278,9 @@ export class OfflineStorageService {
       if (imagePath) {
         const imageInfo = await FileSystem.getInfoAsync(imagePath);
         if (imageInfo.exists) {
-          await FileSystem.deleteAsync(imagePath).catch(() => {});
+          await FileSystem.deleteAsync(imagePath, { idempotent: true }).catch(
+            () => {},
+          );
         }
       }
 
@@ -381,10 +403,12 @@ export class OfflineStorageService {
       const results = await runInChunks(files, async (file) => {
         try {
           if (file.songPath) {
-            await FileSystem.deleteAsync(file.songPath);
+            await FileSystem.deleteAsync(file.songPath, { idempotent: true });
           }
           if (file.imagePath) {
-            await FileSystem.deleteAsync(file.imagePath).catch(() => {});
+            await FileSystem.deleteAsync(file.imagePath, {
+              idempotent: true,
+            }).catch(() => {});
           }
           return { id: file.id, error: null };
         } catch (error) {

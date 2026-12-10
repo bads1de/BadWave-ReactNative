@@ -43,12 +43,17 @@ const { withSupabaseRetry } = require("@/lib/utils/retry");
 const mockEqFinal = jest.fn();
 const mockEqFirst = jest.fn(() => ({ eq: mockEqFinal }));
 const mockUpdate = jest.fn(() => ({ eq: mockEqFirst }));
+const mockSingle = jest.fn();
+const mockSelectEqSecond = jest.fn(() => ({ single: mockSingle }));
+const mockSelectEqFirst = jest.fn(() => ({ eq: mockSelectEqSecond }));
+const mockSelect = jest.fn(() => ({ eq: mockSelectEqFirst }));
 const mockWhere = jest.fn();
 const mockSet = jest.fn(() => ({ where: mockWhere }));
 
 beforeEach(() => {
   jest.clearAllMocks();
-  supabase.from.mockReturnValue({ update: mockUpdate });
+  mockSingle.mockResolvedValue({ data: { id: "p1" }, error: null });
+  supabase.from.mockReturnValue({ select: mockSelect, update: mockUpdate });
   mockEqFinal.mockResolvedValue({ error: null });
   db.update.mockReturnValue({ set: mockSet });
   mockWhere.mockResolvedValue(undefined);
@@ -72,6 +77,25 @@ describe("togglePublicPlaylist", () => {
     await expect(togglePublicPlaylist("p1", "u1", false)).rejects.toThrow(
       "error"
     );
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it("userId が空の場合は例外を投げる", async () => {
+    await expect(togglePublicPlaylist("p1", "", true)).rejects.toThrow();
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it("所有権がない場合は更新せず例外を投げる", async () => {
+    mockSingle.mockResolvedValueOnce({
+      data: null,
+      error: { message: "0 rows" },
+    });
+
+    await expect(
+      togglePublicPlaylist("p1", "attacker", true),
+    ).rejects.toThrow();
+    expect(mockUpdate).not.toHaveBeenCalled();
     expect(db.update).not.toHaveBeenCalled();
   });
 });

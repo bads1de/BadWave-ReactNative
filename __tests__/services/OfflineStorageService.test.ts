@@ -126,6 +126,48 @@ describe("OfflineStorageService", () => {
       );
     });
 
+    it("同じ曲の同時ダウンロード要求を1回に重複排除する", async () => {
+      let resolveAudio: ((val: { status: number }) => void) | undefined;
+      (FileSystem.downloadAsync as jest.Mock).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveAudio = resolve;
+          }),
+      );
+
+      const firstPromise = service.downloadSong(mockSong);
+      const secondPromise = service.downloadSong(mockSong);
+
+      for (let i = 0; i < 20 && !resolveAudio; i++) {
+        await Promise.resolve();
+      }
+      resolveAudio!({ status: 200 });
+
+      const [res1, res2] = await Promise.all([firstPromise, secondPromise]);
+
+      expect(res1).toEqual({ success: true });
+      expect(res2).toEqual({ success: true });
+      const audioDownloadCalls = (
+        FileSystem.downloadAsync as jest.Mock
+      ).mock.calls.filter((call) => call[0] === mockSong.song_path);
+      expect(audioDownloadCalls).toHaveLength(1);
+    });
+
+    it("危険な文字を含む songId は音声・アートワークの両方でサニタイズする", async () => {
+      const unsafeSong = { ...mockSong, id: "a/b:c" };
+      const result = await service.downloadSong(unsafeSong);
+
+      expect(result).toEqual({ success: true });
+      expect(FileSystem.downloadAsync).toHaveBeenCalledWith(
+        unsafeSong.song_path,
+        "/mock/document/directory/downloads/a_b_c.mp3",
+      );
+      expect(FileSystem.downloadAsync).toHaveBeenCalledWith(
+        unsafeSong.image_path,
+        "/mock/document/directory/downloads/images/a_b_c_artwork.jpg",
+      );
+    });
+
     it("同じタイトルの曲でも曲IDごとに別ファイルへ保存する", async () => {
       const songA = { ...mockSong, id: "song-a", title: "Same Title" };
       const songB = { ...mockSong, id: "song-b", title: "Same Title" };
@@ -215,7 +257,9 @@ describe("OfflineStorageService", () => {
       const result = await service.deleteSong(mockSong.id);
 
       expect(result.success).toBe(true);
-      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/to/song.mp3");
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/to/song.mp3", {
+        idempotent: true,
+      });
 
       // DB更新確認 (songPath/imagePath: null)
       expect(mockDb.update).toHaveBeenCalled();
@@ -365,6 +409,29 @@ describe("OfflineStorageService", () => {
         originalPath: null,
       });
     });
+
+    it("imagePath と originalImagePath が取得結果に含まれる場合、localImagePath と originalImagePath も返す", async () => {
+      ((db as any).then as jest.Mock).mockImplementation((cb) =>
+        Promise.resolve([
+          {
+            id: "s1",
+            songPath: "/local/s1.mp3",
+            originalSongPath: "https://remote/s1.mp3",
+            imagePath: "/local/s1.jpg",
+            originalImagePath: "https://remote/s1.jpg",
+          },
+        ]).then(cb),
+      );
+
+      const map = await service.getSongPathsBatch(["s1"]);
+
+      expect(map.get("s1")).toEqual({
+        localPath: "/local/s1.mp3",
+        originalPath: "https://remote/s1.mp3",
+        localImagePath: "/local/s1.jpg",
+        originalImagePath: "https://remote/s1.jpg",
+      });
+    });
   });
 
   describe("getDownloadedSongsSize", () => {
@@ -465,9 +532,15 @@ describe("OfflineStorageService", () => {
       const result = await service.clearAllDownloads();
 
       expect(result).toEqual({ success: true });
-      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/1.mp3");
-      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/1.jpg");
-      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/2.mp3");
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/1.mp3", {
+        idempotent: true,
+      });
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/1.jpg", {
+        idempotent: true,
+      });
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/2.mp3", {
+        idempotent: true,
+      });
       expect(mockDb.update).toHaveBeenCalledTimes(1);
       expect(mockDb.set).toHaveBeenCalledWith({
         songPath: null,

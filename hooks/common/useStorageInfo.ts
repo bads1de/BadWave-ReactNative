@@ -50,12 +50,13 @@ export function useStorageInfo(): StorageInfo & StorageActions {
     error: sizeError,
     refetch: refetchSize,
   } = useQuery({
-    queryKey: ["storageSize"],
+    queryKey: [CACHED_QUERIES.storageSize],
     queryFn: async () => {
       const offlineStorageService = getOfflineStorageService();
       return await offlineStorageService.getDownloadedSongsSize();
     },
     staleTime: 1000 * 30, // 30秒
+    networkMode: "always",
   });
 
   // ダウンロード済み曲数を取得
@@ -71,25 +72,30 @@ export function useStorageInfo(): StorageInfo & StorageActions {
       return await offlineStorageService.getDownloadedSongs();
     },
     staleTime: 1000 * 30, // 30秒
+    networkMode: "always",
   });
 
   // 直接削除を実行する関数（UI側で確認後に呼び出す）
   const deleteAllDownloads = useCallback(async () => {
     try {
       const offlineStorageService = getOfflineStorageService();
-      await offlineStorageService.clearAllDownloads();
-      // キャッシュを無効化して再取得
+      const result = await offlineStorageService.clearAllDownloads();
+      if (result && !result.success) {
+        throw new Error(result.error || "ダウンロードの削除に失敗しました");
+      }
+    } catch (error) {
+      console.error("Failed to delete downloads:", error);
+      throw error;
+    } finally {
+      // 部分削除であってもキャッシュを無効化して最新状態へ同期する
       queryClient.invalidateQueries({
         queryKey: [CACHED_QUERIES.downloadedSongs],
       });
-      queryClient.invalidateQueries({ queryKey: ["storageSize"] });
+      queryClient.invalidateQueries({ queryKey: [CACHED_QUERIES.storageSize] });
       // 各曲の個別ダウンロードステータスも無効化（プレフィックスマッチ）
       queryClient.invalidateQueries({
         queryKey: [CACHED_QUERIES.downloadStatus],
       });
-    } catch (error) {
-      console.error("Failed to delete downloads:", error);
-      throw error;
     }
   }, [queryClient]);
 
