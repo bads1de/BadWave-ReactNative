@@ -227,6 +227,7 @@ export default function SongDetailScreen() {
                     songTitle={song.title}
                     artistName={song.author}
                     initialVisibleLines={20}
+                    isCurrentTrack={currentSong?.id === song.id}
                   />
                 ) : (
                   <View style={styles.emptyLyricsBox}>

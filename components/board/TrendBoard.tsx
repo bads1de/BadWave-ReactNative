@@ -1,4 +1,4 @@
-import React, { memo, useState, useCallback, useMemo } from "react";
+import React, { memo, useState, useCallback, useMemo, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -14,6 +14,7 @@ import { usePlayControls } from "@/hooks/audio/useAudioPlayer";
 import { LinearGradient } from "expo-linear-gradient";
 import Song from "@/types";
 import { useGetLocalTrendSongs } from "@/hooks/data/useGetLocalTrendSongs";
+import { useSyncTrendSongs } from "@/hooks/sync/useSyncTrendSongs";
 import CustomButton from "@/components/common/CustomButton";
 import Loading from "@/components/common/Loading";
 import Error from "@/components/common/Error";
@@ -181,6 +182,23 @@ function TrendBoard() {
 
   // SQLite から取得（Local-First）
   const { data: trends = [], isLoading, error } = useGetLocalTrendSongs(period);
+  const { triggerSync: syncPeriodTrends, isSyncing: isSyncingPeriod } =
+    useSyncTrendSongs(period);
+  const syncedPeriodsRef = useRef<Set<string>>(new Set());
+
+  // "all" 以外の期間でローカルキャッシュが空の場合、オンラインなら1回だけオンデマンド同期する
+  useEffect(() => {
+    if (
+      period !== "all" &&
+      isOnline &&
+      !isLoading &&
+      trends.length === 0 &&
+      !syncedPeriodsRef.current.has(period)
+    ) {
+      syncedPeriodsRef.current.add(period);
+      void syncPeriodTrends();
+    }
+  }, [period, isOnline, isLoading, trends.length, syncPeriodTrends]);
 
   const { togglePlayPause } = usePlayControls(trends);
 
@@ -223,7 +241,7 @@ function TrendBoard() {
     [onPlay],
   );
 
-  if (isLoading)
+  if (isLoading || (isSyncingPeriod && trends.length === 0))
     return (
       <Loading
         variant="list"

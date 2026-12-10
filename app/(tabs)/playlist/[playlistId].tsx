@@ -12,6 +12,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useQuery } from "@tanstack/react-query";
 import Toast from "react-native-toast-message";
 
 import Song from "@/types";
@@ -28,10 +29,12 @@ import { useGetPlaylistSongs } from "@/hooks/data/useGetPlaylistSongs";
 import { useGetLocalPlaylist } from "@/hooks/data/useGetLocalPlaylist";
 import { useMutatePlaylistSong } from "@/hooks/mutations/useMutatePlaylistSong";
 import { useOfflineGuard } from "@/hooks/common/useOfflineGuard";
+import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
+import getPublicPlaylistById from "@/actions/playlist/getPublicPlaylistById";
 import { FONTS } from "@/constants/theme";
 import { useStableCallback } from "@/hooks/common/useStableCallback";
 import { getErrorMessage } from "@/lib/utils/error";
-import { ROUTES } from "@/constants";
+import { CACHED_QUERIES, ROUTES } from "@/constants";
 import { useContentBottomPadding } from "@/hooks/common/useContentBottomPadding";
 
 const { width } = Dimensions.get("window");
@@ -69,6 +72,24 @@ export default function PlaylistDetailScreen() {
   // プレイリスト編集フック（削除用）- オンライン必須
   const { removeSong } = useMutatePlaylistSong(session?.user?.id);
   const { guardAction } = useOfflineGuard();
+  const { isOnline } = useNetworkStatus();
+
+  // ローカルDBに存在しない公開プレイリストはオンライン時のみリモートから直接取得（SQLite へは保存しない）
+  const {
+    data: remotePublicData,
+    isLoading: isLoadingRemote,
+    error: remoteError,
+  } = useQuery({
+    queryKey: [CACHED_QUERIES.getPublicPlaylists, playlistId],
+    queryFn: () => getPublicPlaylistById(playlistId!),
+    enabled: !!playlistId && !isLoadingPlaylist && !playlist && isOnline,
+  });
+
+  const resolvedPlaylist = playlist ?? remotePublicData?.playlist ?? null;
+  const resolvedSongs = useMemo(
+    () => (playlist ? playlistSongs : (remotePublicData?.songs ?? [])),
+    [playlist, playlistSongs, remotePublicData?.songs],
+  );
 
   // 曲削除ハンドラ（オフラインガード付き）
   const handleDeleteSong = useCallback(
@@ -97,7 +118,7 @@ export default function PlaylistDetailScreen() {
   );
 
   const { togglePlayPause } = usePlayControls(
-    playlistSongs,
+    resolvedSongs,
     "playlist",
     playlistId,
   );
@@ -117,7 +138,9 @@ export default function PlaylistDetailScreen() {
         imageSize="medium"
         showStats={true}
         onDelete={
-          session?.user.id === playlist?.user_id ? handleDeleteSong : undefined
+          session?.user.id === resolvedPlaylist?.user_id
+            ? handleDeleteSong
+            : undefined
         }
         currentPlaylistId={playlistId}
       />
@@ -125,7 +148,7 @@ export default function PlaylistDetailScreen() {
     [
       handleSongPress,
       session?.user.id,
-      playlist?.user_id,
+      resolvedPlaylist?.user_id,
       handleDeleteSong,
       playlistId,
     ],
@@ -140,7 +163,7 @@ export default function PlaylistDetailScreen() {
       <View style={styles.header}>
         <View style={styles.thumbnailContainer}>
           <Image
-            source={{ uri: playlist?.image_path }}
+            source={{ uri: resolvedPlaylist?.image_path }}
             style={styles.thumbnail}
             contentFit="cover"
             cachePolicy="disk"
@@ -165,9 +188,9 @@ export default function PlaylistDetailScreen() {
                 numberOfLines={2}
                 ellipsizeMode="tail"
               >
-                {playlist?.title}
+                {resolvedPlaylist?.title}
               </Text>
-              {playlist?.is_public ? (
+              {resolvedPlaylist?.is_public ? (
                 <View
                   style={[
                     styles.privacyBadge,
@@ -216,7 +239,7 @@ export default function PlaylistDetailScreen() {
                   color={colors.primary}
                 />
                 <Text style={[styles.metaText, { color: colors.subText }]}>
-                  {playlistSongs.length} tracks
+                  {resolvedSongs.length} tracks
                 </Text>
               </View>
               <View
@@ -229,7 +252,7 @@ export default function PlaylistDetailScreen() {
                   color={colors.primary}
                 />
                 <Text style={[styles.metaText, { color: colors.subText }]}>
-                  {playlist?.user_id === session?.user.id
+                  {resolvedPlaylist?.user_id === session?.user.id
                     ? "Your collection"
                     : "Curated Playlist"}
                 </Text>
@@ -246,7 +269,7 @@ export default function PlaylistDetailScreen() {
                   },
                 ]}
                 onPress={() =>
-                  playlistSongs.length > 0 && handleSongPress(playlistSongs[0])
+                  resolvedSongs.length > 0 && handleSongPress(resolvedSongs[0])
                 }
                 activeOpacity={0.8}
               >
@@ -258,10 +281,10 @@ export default function PlaylistDetailScreen() {
 
               <PlaylistOptionsMenu
                 playlistId={playlistId}
-                userId={playlist?.user_id}
-                currentTitle={playlist?.title}
-                isPublic={playlist?.is_public}
-                songs={playlistSongs}
+                userId={resolvedPlaylist?.user_id}
+                currentTitle={resolvedPlaylist?.title}
+                isPublic={resolvedPlaylist?.is_public}
+                songs={resolvedSongs}
               />
             </View>
           </View>
@@ -269,8 +292,8 @@ export default function PlaylistDetailScreen() {
       </View>
     ),
     [
-      playlist,
-      playlistSongs,
+      resolvedPlaylist,
+      resolvedSongs,
       session?.user.id,
       router,
       playlistId,
@@ -302,17 +325,21 @@ export default function PlaylistDetailScreen() {
     [colors],
   );
 
-  if (isLoading || isLoadingPlaylist)
+  if (isLoading || isLoadingPlaylist || (!playlist && isLoadingRemote))
     return <Loading variant="playlist-detail" />;
-  if (error || playlistError)
-    return <Error message={error?.message || playlistError?.message} />;
+  if (error || playlistError || (!playlist && remoteError))
+    return (
+      <Error
+        message={error?.message || playlistError?.message || remoteError?.message}
+      />
+    );
 
   return (
     <SafeAreaView
       style={[styles.container, { backgroundColor: colors.background }]}
     >
       <FlashList
-        data={playlistSongs}
+        data={resolvedSongs}
         keyExtractor={keyExtractor}
         renderItem={renderSongs}
         ListHeaderComponent={renderHeader}

@@ -136,7 +136,7 @@ function ListItem({
       </View>
       <ItemOptionsMenu
         song={song}
-        onDelete={handleDelete}
+        onDelete={onDelete ? handleDelete : undefined}
         currentPlaylistId={currentPlaylistId}
       />
     </TouchableOpacity>

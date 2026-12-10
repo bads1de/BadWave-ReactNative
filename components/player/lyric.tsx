@@ -38,6 +38,7 @@ interface LyricProps {
   songTitle?: string;
   artistName?: string;
   initialVisibleLines?: number;
+  isCurrentTrack?: boolean;
 }
 
 interface ParsedLine {
@@ -202,9 +203,11 @@ const SyncedLyricsContent = memo(
   ({
     parsedLines,
     isExpanded,
+    isCurrentTrack,
   }: {
     parsedLines: ParsedLine[];
     isExpanded: boolean;
+    isCurrentTrack: boolean;
   }) => {
     const [appState, setAppState] = useState<AppStateStatus>(
       AppState.currentState,
@@ -237,6 +240,7 @@ const SyncedLyricsContent = memo(
     const colors = useThemeStore((state) => state.colors);
 
     const activeIndex = useMemo(() => {
+      if (!isCurrentTrack) return -1;
       let index = -1;
       for (let i = 0; i < parsedLines.length; i++) {
         if (parsedLines[i].time <= position) {
@@ -246,7 +250,7 @@ const SyncedLyricsContent = memo(
         }
       }
       return index;
-    }, [position, parsedLines]);
+    }, [position, parsedLines, isCurrentTrack]);
 
     useEffect(() => {
       lineCoordsRef.current = {};
@@ -302,9 +306,13 @@ const SyncedLyricsContent = memo(
       }, 2500);
     }, []);
 
-    const handleSeek = useCallback((time: number) => {
-      TrackPlayer.seekTo(time);
-    }, []);
+    const handleSeek = useCallback(
+      (time: number) => {
+        if (!isCurrentTrack) return;
+        TrackPlayer.seekTo(time);
+      },
+      [isCurrentTrack],
+    );
 
     const handleLineLayout = useCallback((index: number, y: number) => {
       lineCoordsRef.current[index] = y;
@@ -361,13 +369,14 @@ const Lyric: React.FC<LyricProps> = ({
   songTitle,
   artistName,
   initialVisibleLines = 3,
+  isCurrentTrack = true,
 }) => {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const colors = useThemeStore((state) => state.colors);
-
   if (lyrics === null || lyrics === undefined) {
     throw new Error("Lyrics must be provided");
   }
+
+  const [isExpanded, setIsExpanded] = useState(false);
+  const colors = useThemeStore((state) => state.colors);
 
   const toggleExpand = useCallback(() => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -420,6 +429,7 @@ const Lyric: React.FC<LyricProps> = ({
           <SyncedLyricsContent
             parsedLines={parsedLines}
             isExpanded={isExpanded}
+            isCurrentTrack={isCurrentTrack}
           />
         )}
 

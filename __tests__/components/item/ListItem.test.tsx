@@ -4,9 +4,10 @@ import ListItem from "@/components/item/ListItem";
 import Song from "@/types";
 
 // モック
+const mockItemOptionsMenu = jest.fn((_props: any) => null);
 jest.mock("@/components/item/ItemOptionsMenu", () => ({
   __esModule: true,
-  default: () => null,
+  default: (props: any) => mockItemOptionsMenu(props),
 }));
 jest.mock("@expo/vector-icons", () => ({
   Ionicons: "Ionicons",
@@ -59,5 +60,29 @@ describe("ListItem Component", () => {
 
     expect(queryByText("100")).toBeNull();
     expect(queryByText("50")).toBeNull();
+  });
+
+  it("onDelete が未指定の場合、ItemOptionsMenu に undefined が渡される", () => {
+    mockItemOptionsMenu.mockClear();
+    render(<ListItem song={mockSong} onPress={jest.fn()} />);
+
+    expect(mockItemOptionsMenu).toHaveBeenCalledWith(
+      expect.objectContaining({
+        onDelete: undefined,
+      }),
+    );
+  });
+
+  it("onDelete が指定された場合、ItemOptionsMenu から song 付きで呼び出せる", () => {
+    mockItemOptionsMenu.mockClear();
+    const onDeleteMock = jest.fn();
+    render(
+      <ListItem song={mockSong} onPress={jest.fn()} onDelete={onDeleteMock} />,
+    );
+
+    const passedProps = mockItemOptionsMenu.mock.calls[0][0];
+    expect(typeof passedProps.onDelete).toBe("function");
+    passedProps.onDelete();
+    expect(onDeleteMock).toHaveBeenCalledWith(mockSong);
   });
 });

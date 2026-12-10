@@ -2,7 +2,7 @@ import React from "react";
 import { render, fireEvent, act } from "@testing-library/react-native";
 import { AppState, AppStateStatus } from "react-native";
 import Lyric from "@/components/player/lyric";
-import { useProgress } from "@rntp/player";
+import TrackPlayer, { useProgress } from "@rntp/player";
 
 // LayoutAnimationのみモック（RN 0.81 は react-native バレルが .default を参照するため __esModule/default でラップ）
 jest.mock("react-native/Libraries/LayoutAnimation/LayoutAnimation", () => ({
@@ -498,6 +498,33 @@ Line 3`;
         if (appStateCallback) appStateCallback("active");
       });
       expect(useProgress).toHaveBeenLastCalledWith(0.1);
+    });
+
+    it("isCurrentTrack=false の場合、LRC 歌詞の行を押下しても seekTo せずハイライトもしない", () => {
+      (useProgress as jest.Mock).mockReturnValue({
+        position: 2,
+        duration: 180,
+        buffered: 0,
+      });
+      const seekSpy = jest
+        .spyOn(TrackPlayer, "seekTo")
+        .mockImplementation(jest.fn());
+      const lrcLyrics = "[00:01.00]Line 1\n[00:05.00]Line 2";
+      const { getByText } = render(
+        <Lyric lyrics={lrcLyrics} isCurrentTrack={false} />,
+      );
+
+      fireEvent.press(getByText("Tap to view synced lyrics"));
+
+      const line1 = getByText("Line 1");
+      const flattened = require("react-native").StyleSheet.flatten(
+        line1.props.style,
+      );
+      expect(flattened.fontSize).toBe(16);
+
+      fireEvent.press(line1);
+      expect(seekSpy).not.toHaveBeenCalled();
+      seekSpy.mockRestore();
     });
   });
 });

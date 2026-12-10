@@ -1,5 +1,5 @@
 import React from "react";
-import { render } from "@testing-library/react-native";
+import { render, fireEvent, waitFor } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import TrendBoard from "@/components/board/TrendBoard";
 
@@ -47,6 +47,13 @@ jest.mock("@/hooks/common/useNetworkStatus", () => ({
 }));
 jest.mock("@/hooks/downloads/useDownloadedSongs", () => ({
   useDownloadedSongs: jest.fn(() => ({ songs: [] })),
+}));
+const mockSyncPeriodTrends = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/hooks/sync/useSyncTrendSongs", () => ({
+  useSyncTrendSongs: jest.fn(() => ({
+    triggerSync: mockSyncPeriodTrends,
+    isSyncing: false,
+  })),
 }));
 jest.mock("@/hooks/stores/useThemeStore", () => ({
   useThemeStore: jest.fn((selector: any) =>
@@ -114,5 +121,27 @@ describe("TrendBoard", () => {
     const { UNSAFE_getByType } = render(<TrendBoard />, { wrapper });
     const imageBg = UNSAFE_getByType("ImageBackground" as any);
     expect(imageBg.props.recyclingKey).toBe("trend-1");
+  });
+
+  it("期間を Week に切り替えてローカルキャッシュが空ならオンデマンド同期を1回呼ぶ", async () => {
+    mockSyncPeriodTrends.mockClear();
+    useGetLocalTrendSongs.mockReturnValue({
+      data: [],
+      isLoading: false,
+      error: null,
+    });
+
+    const { getByText, rerender } = render(<TrendBoard />, { wrapper });
+
+    expect(mockSyncPeriodTrends).not.toHaveBeenCalled();
+
+    fireEvent.press(getByText("Week"));
+
+    await waitFor(() => {
+      expect(mockSyncPeriodTrends).toHaveBeenCalledTimes(1);
+    });
+
+    rerender(<TrendBoard />);
+    expect(mockSyncPeriodTrends).toHaveBeenCalledTimes(1);
   });
 });

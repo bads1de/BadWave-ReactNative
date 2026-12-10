@@ -1,5 +1,5 @@
 import React from "react";
-import { render } from "@testing-library/react-native";
+import { render, waitFor } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import PlaylistDetailScreen from "@/app/(tabs)/playlist/[playlistId]";
 
@@ -45,6 +45,13 @@ jest.mock("@/hooks/mutations/useMutatePlaylistSong", () => ({
 }));
 jest.mock("@/hooks/common/useOfflineGuard", () => ({
   useOfflineGuard: jest.fn(),
+}));
+jest.mock("@/hooks/common/useNetworkStatus", () => ({
+  useNetworkStatus: jest.fn(() => ({ isOnline: true })),
+}));
+jest.mock("@/actions/playlist/getPublicPlaylistById", () => ({
+  __esModule: true,
+  default: jest.fn(),
 }));
 
 // 外部ライブラリのモック
@@ -96,6 +103,9 @@ const {
   useMutatePlaylistSong,
 } = require("@/hooks/mutations/useMutatePlaylistSong");
 const { useOfflineGuard } = require("@/hooks/common/useOfflineGuard");
+const { useNetworkStatus } = require("@/hooks/common/useNetworkStatus");
+const getPublicPlaylistById =
+  require("@/actions/playlist/getPublicPlaylistById").default;
 
 describe("PlaylistDetailScreen", () => {
   let queryClient: QueryClient;
@@ -139,6 +149,8 @@ describe("PlaylistDetailScreen", () => {
       removeSong: { mutateAsync: jest.fn() },
     });
     useOfflineGuard.mockReturnValue({ guardAction: jest.fn((fn) => fn) });
+    useNetworkStatus.mockReturnValue({ isOnline: true });
+    getPublicPlaylistById.mockResolvedValue(null);
   });
 
   const wrapper = ({ children }: any) => (
@@ -184,5 +196,39 @@ describe("PlaylistDetailScreen", () => {
 
     const { UNSAFE_root } = render(<PlaylistDetailScreen />, { wrapper });
     expect(UNSAFE_root).toBeTruthy();
+  });
+
+  it("ローカルに存在しない公開プレイリストはオンライン時にリモートフォールバックで表示する", async () => {
+    useGetLocalPlaylist.mockReturnValue({
+      playlist: null,
+      isLoading: false,
+      error: null,
+    });
+    useGetPlaylistSongs.mockReturnValue({
+      songs: [],
+      isLoading: false,
+      error: null,
+    });
+    getPublicPlaylistById.mockResolvedValueOnce({
+      playlist: {
+        id: "public-p1",
+        user_id: "other-user",
+        title: "Remote Public Playlist",
+        is_public: true,
+        created_at: "2024-01-01T00:00:00Z",
+      },
+      songs: [
+        { id: "rs1", title: "Remote 1", author: "Artist 1" },
+        { id: "rs2", title: "Remote 2", author: "Artist 2" },
+      ],
+    });
+    useLocalSearchParams.mockReturnValue({ playlistId: "public-p1" });
+
+    const { getByText } = render(<PlaylistDetailScreen />, { wrapper });
+
+    await waitFor(() => {
+      expect(getByText("Remote Public Playlist")).toBeTruthy();
+    });
+    expect(getByText("2 tracks")).toBeTruthy();
   });
 });
