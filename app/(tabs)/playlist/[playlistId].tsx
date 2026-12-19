@@ -80,7 +80,7 @@ export default function PlaylistDetailScreen() {
     isLoading: isLoadingRemote,
     error: remoteError,
   } = useQuery({
-    queryKey: [CACHED_QUERIES.getPublicPlaylists, playlistId],
+    queryKey: [CACHED_QUERIES.getPublicPlaylists, "detail", playlistId],
     queryFn: () => getPublicPlaylistById(playlistId!),
     enabled: !!playlistId && !isLoadingPlaylist && !playlist && isOnline,
   });
@@ -89,6 +89,11 @@ export default function PlaylistDetailScreen() {
   const resolvedSongs = useMemo(
     () => (playlist ? playlistSongs : (remotePublicData?.songs ?? [])),
     [playlist, playlistSongs, remotePublicData?.songs],
+  );
+  const currentUserId = session?.user?.id;
+  const playlistOwnerId = resolvedPlaylist?.user_id;
+  const isOwner = Boolean(
+    currentUserId && playlistOwnerId && currentUserId === playlistOwnerId,
   );
 
   // 曲削除ハンドラ（オフラインガード付き）
@@ -137,21 +142,11 @@ export default function PlaylistDetailScreen() {
         onPress={handleSongPress}
         imageSize="medium"
         showStats={true}
-        onDelete={
-          session?.user.id === resolvedPlaylist?.user_id
-            ? handleDeleteSong
-            : undefined
-        }
+        onDelete={isOwner ? handleDeleteSong : undefined}
         currentPlaylistId={playlistId}
       />
     ),
-    [
-      handleSongPress,
-      session?.user.id,
-      resolvedPlaylist?.user_id,
-      handleDeleteSong,
-      playlistId,
-    ],
+    [handleSongPress, isOwner, handleDeleteSong, playlistId],
   );
 
   // keyExtractor関数をメモ化
@@ -252,9 +247,7 @@ export default function PlaylistDetailScreen() {
                   color={colors.primary}
                 />
                 <Text style={[styles.metaText, { color: colors.subText }]}>
-                  {resolvedPlaylist?.user_id === session?.user.id
-                    ? "Your collection"
-                    : "Curated Playlist"}
+                  {isOwner ? "Your collection" : "Curated Playlist"}
                 </Text>
               </View>
             </View>
@@ -294,7 +287,7 @@ export default function PlaylistDetailScreen() {
     [
       resolvedPlaylist,
       resolvedSongs,
-      session?.user.id,
+      isOwner,
       router,
       playlistId,
       handleSongPress,

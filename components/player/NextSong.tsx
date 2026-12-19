@@ -14,6 +14,71 @@ import MarqueeText from "@/components/common/MarqueeText";
 
 import { useAudioStore } from "@/hooks/stores/useAudioStore";
 
+type NextTrackResolution =
+  | { shouldUpdate: false }
+  | { shouldUpdate: true; track: MediaItem | null };
+
+function resolveNextTrack(
+  repeatMode: RepeatMode,
+  shuffle: boolean,
+): NextTrackResolution {
+  try {
+    // シャッフルモード時は次の曲を表示しない
+    if (shuffle && repeatMode !== RepeatMode.One) {
+      return { shouldUpdate: true, track: null };
+    }
+
+    const queue = TrackPlayer.getQueue();
+    const currentIndex = TrackPlayer.getActiveMediaItemIndex();
+
+    if (currentIndex === null || queue.length === 0) {
+      return { shouldUpdate: false };
+    }
+
+    let nextTrackIndex: number;
+
+    // リピートモードに応じた次の曲の決定
+    switch (repeatMode) {
+      case RepeatMode.One:
+        // 単曲リピートの場合は現在の曲
+        nextTrackIndex = currentIndex;
+        break;
+
+      case RepeatMode.All:
+        // キューリピートの場合
+        nextTrackIndex = currentIndex + 1;
+        if (nextTrackIndex >= queue.length) {
+          nextTrackIndex = 0; // 最初に戻る
+        }
+        break;
+
+      case RepeatMode.Off:
+      default:
+        // リピートなしの場合
+        nextTrackIndex = currentIndex + 1;
+        if (nextTrackIndex >= queue.length) {
+          return { shouldUpdate: true, track: null }; // 次の曲なし
+        }
+        break;
+    }
+
+    const nextTrack = queue[nextTrackIndex] ?? null;
+
+    // 次の曲のアートワークをプリフェッチして表示をスムーズにする
+    const nextArtwork = nextTrack?.artworkUrl;
+    if (nextArtwork && typeof nextArtwork === "string") {
+      Image.prefetch([nextArtwork]).catch(() => {
+        // プリフェッチ失敗はサイレントに無視
+      });
+    }
+
+    return { shouldUpdate: true, track: nextTrack };
+  } catch (error) {
+    console.error("次の曲の取得中にエラーが発生しました:", error);
+    return { shouldUpdate: false };
+  }
+}
+
 /**
  * 次の曲を表示するコンポーネント
  * @returns {React.ReactElement} 次の曲の表示
@@ -28,60 +93,10 @@ function NextSong() {
   const shuffle = useAudioStore((state) => state.shuffle);
 
   useEffect(() => {
-    const fetchNextTrack = async () => {
-      try {
-        // シャッフルモード時は次の曲を表示しない
-        if (shuffle && repeatMode !== RepeatMode.One) {
-          return setNextSong(null);
-        }
-
-        const queue = TrackPlayer.getQueue();
-        const currentIndex = TrackPlayer.getActiveMediaItemIndex();
-
-        if (currentIndex === null || queue.length === 0) return;
-
-        let nextTrackIndex: number;
-
-        // リピートモードに応じた次の曲の決定
-        switch (repeatMode) {
-          case RepeatMode.One:
-            // 単曲リピートの場合は現在の曲
-            nextTrackIndex = currentIndex;
-            break;
-
-          case RepeatMode.All:
-            // キューリピートの場合
-            nextTrackIndex = currentIndex + 1;
-            if (nextTrackIndex >= queue.length) {
-              nextTrackIndex = 0; // 最初に戻る
-            }
-            break;
-
-          case RepeatMode.Off:
-          default:
-            // リピートなしの場合
-            nextTrackIndex = currentIndex + 1;
-            if (nextTrackIndex >= queue.length) {
-              return setNextSong(null); // 次の曲なし
-            }
-            break;
-        }
-
-        setNextSong(queue[nextTrackIndex]);
-
-        // 次の曲のアートワークをプリフェッチして表示をスムーズにする
-        const nextArtwork = queue[nextTrackIndex]?.artworkUrl;
-        if (nextArtwork && typeof nextArtwork === "string") {
-          Image.prefetch([nextArtwork]).catch(() => {
-            // プリフェッチ失敗はサイレントに無視
-          });
-        }
-      } catch (error) {
-        console.error("次の曲の取得中にエラーが発生しました:", error);
-      }
-    };
-
-    fetchNextTrack();
+    const result = resolveNextTrack(repeatMode, shuffle);
+    if (result.shouldUpdate) {
+      setNextSong(result.track);
+    }
   }, [activeTrack, repeatMode, shuffle]);
 
   if (!nextSong && !shuffle) {

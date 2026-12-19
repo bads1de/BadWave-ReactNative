@@ -16,15 +16,18 @@ export function useSyncTrendSongs(
   return useSyncBase({
     queryKey: [CACHED_QUERIES.trendsSongs, period, "sync"],
     queryFn: async () => {
-      let query = supabase.from(SUPABASE_TABLES.songs).select("id");
-
       const dateFilter = getTrendDateFilter(period);
-      if (dateFilter) {
-        query = query.gte("created_at", dateFilter);
-      }
 
+      // PostgREST ビルダーは .order() で内部 URL をミューテートするため、
+      // リトライ時のパラメータ重複を防ぐ目的で試行ごとに新しく構築する
       const trendData = await runQuery(
-        async () => query.order("count", { ascending: false }).limit(10),
+        async () => {
+          let query = supabase.from(SUPABASE_TABLES.songs).select("id");
+          if (dateFilter) {
+            query = query.gte("created_at", dateFilter);
+          }
+          return query.order("count", { ascending: false }).limit(10);
+        },
         { purpose: "read" },
       );
 

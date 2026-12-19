@@ -61,6 +61,12 @@ describe("useMutatePlaylist", () => {
       queryKey: [CACHED_QUERIES.playlistById, "p1"],
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: [CACHED_QUERIES.getPublicPlaylists, "list"],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: [CACHED_QUERIES.getPublicPlaylists, "detail", "p1"],
+    });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({
       queryKey: [CACHED_QUERIES.getPublicPlaylists],
     });
   });
@@ -102,6 +108,184 @@ describe("useMutatePlaylist", () => {
     expect(deletePlaylist).toHaveBeenCalledWith("p1", "u1");
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: [CACHED_QUERIES.playlistSongs, "p1"],
+    });
+  });
+
+  describe("公開プレイリスト一覧の条件付き無効化", () => {
+    it("非公開プレイリストの rename では公開プレイリスト一覧を無効化しない", async () => {
+      queryClient.setQueryData([CACHED_QUERIES.playlists, "user", "u1"], [
+        { id: "p1", title: "Private", is_public: false, user_id: "u1" },
+      ]);
+      const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+      const { result } = renderHook(() => useMutatePlaylist("u1"), {
+        wrapper: createWrapper(),
+      });
+
+      await act(async () => {
+        await result.current.rename.mutateAsync({
+          playlistId: "p1",
+          title: "Private Renamed",
+        });
+      });
+
+      const invalidatedKeys = invalidateSpy.mock.calls.map(
+        (call) => call[0]?.queryKey,
+      );
+      expect(invalidatedKeys).not.toContainEqual([
+        CACHED_QUERIES.getPublicPlaylists,
+      ]);
+      expect(invalidatedKeys).not.toContainEqual([
+        CACHED_QUERIES.getPublicPlaylists,
+        "list",
+      ]);
+      expect(invalidatedKeys).not.toContainEqual([
+        CACHED_QUERIES.getPublicPlaylists,
+        "detail",
+        "p1",
+      ]);
+    });
+
+    it("公開プレイリストの rename では公開一覧と対象 detail キーを無効化する", async () => {
+      queryClient.setQueryData([CACHED_QUERIES.playlists, "user", "u1"], [
+        { id: "p1", title: "Public", is_public: true, user_id: "u1" },
+      ]);
+      const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+      const { result } = renderHook(() => useMutatePlaylist("u1"), {
+        wrapper: createWrapper(),
+      });
+
+      await act(async () => {
+        await result.current.rename.mutateAsync({
+          playlistId: "p1",
+          title: "Public Renamed",
+        });
+      });
+
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "list"],
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "detail", "p1"],
+      });
+    });
+
+    it("キャッシュにプレイリスト情報がなく判定できない場合の rename は安全側で公開一覧と対象 detail キーを無効化する", async () => {
+      const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+      const { result } = renderHook(() => useMutatePlaylist("u1"), {
+        wrapper: createWrapper(),
+      });
+
+      await act(async () => {
+        await result.current.rename.mutateAsync({
+          playlistId: "unknown-p",
+          title: "Renamed",
+        });
+      });
+
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "list"],
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "detail", "unknown-p"],
+      });
+    });
+
+    it("非公開プレイリストの remove では公開一覧・対象 detail キーを無効化/削除しない", async () => {
+      queryClient.setQueryData([CACHED_QUERIES.playlistById, "p1"], {
+        id: "p1",
+        title: "Private",
+        is_public: false,
+        user_id: "u1",
+      });
+      const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+      const removeSpy = jest.spyOn(queryClient, "removeQueries");
+      const { result } = renderHook(() => useMutatePlaylist("u1"), {
+        wrapper: createWrapper(),
+      });
+
+      await act(async () => {
+        await result.current.remove.mutateAsync({ playlistId: "p1" });
+      });
+
+      const invalidatedKeys = invalidateSpy.mock.calls.map(
+        (call) => call[0]?.queryKey,
+      );
+      expect(invalidatedKeys).not.toContainEqual([
+        CACHED_QUERIES.getPublicPlaylists,
+      ]);
+      expect(invalidatedKeys).not.toContainEqual([
+        CACHED_QUERIES.getPublicPlaylists,
+        "list",
+      ]);
+      expect(removeSpy).not.toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "detail", "p1"],
+      });
+    });
+
+    it("公開プレイリストの remove では公開一覧を無効化し対象 detail キーを削除する", async () => {
+      queryClient.setQueryData([CACHED_QUERIES.playlistById, "p1"], {
+        id: "p1",
+        title: "Public",
+        is_public: true,
+        user_id: "u1",
+      });
+      queryClient.setQueryData(
+        [CACHED_QUERIES.getPublicPlaylists, "detail", "p1"],
+        { playlist: { id: "p1", title: "Public" }, songs: [] },
+      );
+      queryClient.setQueryData(
+        [CACHED_QUERIES.getPublicPlaylists, "detail", "other-p"],
+        { playlist: { id: "other-p", title: "Other" }, songs: [] },
+      );
+      const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+      const removeSpy = jest.spyOn(queryClient, "removeQueries");
+      const { result } = renderHook(() => useMutatePlaylist("u1"), {
+        wrapper: createWrapper(),
+      });
+
+      await act(async () => {
+        await result.current.remove.mutateAsync({ playlistId: "p1" });
+      });
+
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "list"],
+      });
+      expect(removeSpy).toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "detail", "p1"],
+      });
+      expect(
+        queryClient.getQueryData([
+          CACHED_QUERIES.getPublicPlaylists,
+          "detail",
+          "p1",
+        ]),
+      ).toBeUndefined();
+      expect(
+        queryClient.getQueryData([
+          CACHED_QUERIES.getPublicPlaylists,
+          "detail",
+          "other-p",
+        ]),
+      ).toBeDefined();
+    });
+
+    it("キャッシュにプレイリスト情報がなく判定できない場合の remove は安全側で公開一覧を無効化し対象 detail キーを削除する", async () => {
+      const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+      const removeSpy = jest.spyOn(queryClient, "removeQueries");
+      const { result } = renderHook(() => useMutatePlaylist("u1"), {
+        wrapper: createWrapper(),
+      });
+
+      await act(async () => {
+        await result.current.remove.mutateAsync({ playlistId: "unknown-p" });
+      });
+
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "list"],
+      });
+      expect(removeSpy).toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "detail", "unknown-p"],
+      });
     });
   });
 

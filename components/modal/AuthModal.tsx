@@ -35,6 +35,42 @@ GoogleSignin.configure({
     "412901923265-4rek27if7dg41i3pl5ap0idho61th752.apps.googleusercontent.com",
 });
 
+async function runWithFinally(
+  task: () => Promise<void>,
+  onFinally: () => void,
+): Promise<void> {
+  try {
+    await task();
+  } finally {
+    onFinally();
+  }
+}
+
+async function executeGoogleSignIn(): Promise<void> {
+  await GoogleSignin.hasPlayServices();
+  const userInfo = await GoogleSignin.signIn();
+  await signInWithGoogleIdToken(userInfo?.data?.idToken ?? "");
+}
+
+function handleGoogleSignInError(error: unknown): void {
+  if (error instanceof Error && "code" in error) {
+    const authError = error as { code: string | number };
+    if (authError.code === statusCodes.SIGN_IN_CANCELLED) {
+      console.log("Sign in cancelled");
+      return;
+    }
+    if (authError.code === statusCodes.IN_PROGRESS) {
+      Alert.alert("エラー", AUTH_ERRORS.GOOGLE_SIGNIN_IN_PROGRESS);
+      return;
+    }
+    if (authError.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+      Alert.alert("エラー", AUTH_ERRORS.PLAY_SERVICES_UNAVAILABLE);
+      return;
+    }
+  }
+  Alert.alert("エラー", getErrorMessage(error));
+}
+
 function AuthModalInner() {
   const { session } = useAuth();
   const setShowAuthModal = useAuthStore((state) => state.setShowAuthModal);
@@ -57,18 +93,21 @@ function AuthModalInner() {
 
     setLoading(true);
 
-    try {
-      await signInWithEmailAction(email, password);
+    await runWithFinally(
+      async () => {
+        try {
+          await signInWithEmailAction(email, password);
 
-      queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.getRecommendations],
-      });
-      setShowAuthModal(false);
-    } catch (error: unknown) {
-      Alert.alert("エラー", getErrorMessage(error));
-    } finally {
-      setLoading(false);
-    }
+          queryClient.invalidateQueries({
+            queryKey: [CACHED_QUERIES.getRecommendations],
+          });
+          setShowAuthModal(false);
+        } catch (error: unknown) {
+          Alert.alert("エラー", getErrorMessage(error));
+        }
+      },
+      () => setLoading(false),
+    );
   }, [email, password, queryClient, setShowAuthModal]);
 
   const signUpWithEmail = useCallback(async () => {
@@ -84,52 +123,42 @@ function AuthModalInner() {
 
     setLoading(true);
 
-    try {
-      await signUpWithEmailAction(email, password);
+    await runWithFinally(
+      async () => {
+        try {
+          await signUpWithEmailAction(email, password);
 
-      Alert.alert("成功", AUTH_MESSAGES.SIGNUP_CONFIRM_EMAIL_SENT);
-      setIsSignUp(false); // 成功したらログイン画面に戻す
-      setPassword("");
-      setConfirmPassword("");
-    } catch (error: unknown) {
-      Alert.alert("エラー", getErrorMessage(error));
-    } finally {
-      setLoading(false);
-    }
+          Alert.alert("成功", AUTH_MESSAGES.SIGNUP_CONFIRM_EMAIL_SENT);
+          setIsSignUp(false); // 成功したらログイン画面に戻す
+          setPassword("");
+          setConfirmPassword("");
+        } catch (error: unknown) {
+          Alert.alert("エラー", getErrorMessage(error));
+        }
+      },
+      () => setLoading(false),
+    );
   }, [email, password, confirmPassword]);
 
   const signInWithGoogle = useCallback(async () => {
     setLoading(true);
 
-    try {
-      await GoogleSignin.hasPlayServices();
-      const userInfo = await GoogleSignin.signIn();
+    await runWithFinally(
+      async () => {
+        try {
+          await executeGoogleSignIn();
 
-      await signInWithGoogleIdToken(userInfo?.data?.idToken ?? "");
+          queryClient.invalidateQueries({
+            queryKey: [CACHED_QUERIES.getRecommendations],
+          });
 
-      queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.getRecommendations],
-      });
-
-      setShowAuthModal(false);
-    } catch (error: unknown) {
-      if (error instanceof Error && 'code' in error) {
-        const authError = error as { code: string | number };
-        if (authError.code === statusCodes.SIGN_IN_CANCELLED) {
-          console.log("Sign in cancelled");
-        } else if (authError.code === statusCodes.IN_PROGRESS) {
-          Alert.alert("エラー", AUTH_ERRORS.GOOGLE_SIGNIN_IN_PROGRESS);
-        } else if (authError.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
-          Alert.alert("エラー", AUTH_ERRORS.PLAY_SERVICES_UNAVAILABLE);
-        } else {
-          Alert.alert("エラー", getErrorMessage(error));
+          setShowAuthModal(false);
+        } catch (error: unknown) {
+          handleGoogleSignInError(error);
         }
-      } else {
-        Alert.alert("エラー", getErrorMessage(error));
-      }
-    } finally {
-      setLoading(false);
-    }
+      },
+      () => setLoading(false),
+    );
   }, [queryClient, setShowAuthModal]);
 
   const signOut = useCallback(async () => {

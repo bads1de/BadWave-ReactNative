@@ -48,7 +48,6 @@ function SearchScreen() {
     error,
     showHistory,
     showEmptyState,
-    setRawQuery,
     setDebouncedQuery,
     setSearchType,
     handleSongPress,
@@ -105,7 +104,6 @@ function SearchScreen() {
       <View style={styles.searchSection}>
         <SearchBar
           onDebouncedChange={setDebouncedQuery}
-          onInputChange={setRawQuery}
           onSubmit={handleSubmit}
           controlledValue={controlledValue}
         />

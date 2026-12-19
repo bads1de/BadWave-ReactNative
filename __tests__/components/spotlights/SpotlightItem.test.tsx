@@ -130,4 +130,53 @@ describe("SpotlightItem - ミュートボタン", () => {
 
     expect(getPaddingBottom()).toBe(130);
   });
+
+  it("ミュート後に非表示→再表示でミュート解除され、次の押下で再びミュートになる", () => {
+    const { rerender, UNSAFE_getAllByType } = render(
+      <SpotlightItem item={mockSpotlight} index={0} isParentFocused={true} />,
+    );
+    const { TouchableOpacity } = require("react-native");
+
+    // ミュート ON
+    fireEvent.press(UNSAFE_getAllByType(TouchableOpacity)[0]);
+    expect(mockPlayer.muted).toBe(true);
+
+    // 非表示 → 再表示でミュート解除
+    rerender(
+      <SpotlightItem item={mockSpotlight} index={0} isParentFocused={false} />,
+    );
+    rerender(
+      <SpotlightItem item={mockSpotlight} index={0} isParentFocused={true} />,
+    );
+    expect(mockPlayer.muted).toBe(false);
+
+    // 状態も同期されているため、次の1回押下で再びミュート ON になる
+    fireEvent.press(UNSAFE_getAllByType(TouchableOpacity)[0]);
+    expect(mockPlayer.muted).toBe(true);
+  });
+
+  it("表示中のまま bottomPadding が変わってもミュート状態は維持される", () => {
+    const { rerender, UNSAFE_getAllByType } = render(
+      <SpotlightItem
+        item={mockSpotlight}
+        index={0}
+        isParentFocused={true}
+        bottomPadding={0}
+      />,
+    );
+    const { TouchableOpacity } = require("react-native");
+
+    fireEvent.press(UNSAFE_getAllByType(TouchableOpacity)[0]);
+    expect(mockPlayer.muted).toBe(true);
+
+    rerender(
+      <SpotlightItem
+        item={mockSpotlight}
+        index={0}
+        isParentFocused={true}
+        bottomPadding={48}
+      />,
+    );
+    expect(mockPlayer.muted).toBe(true);
+  });
 });

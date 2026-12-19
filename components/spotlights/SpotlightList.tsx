@@ -1,4 +1,4 @@
-import React, { useRef, useCallback } from "react";
+import React, { useRef, useCallback, useEffect } from "react";
 import { ViewToken, Dimensions } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { Spotlight } from "@/types";
@@ -14,28 +14,34 @@ interface SpotlightListProps {
 
 const { height } = Dimensions.get("window");
 
+const VIEWABILITY_CONFIG = {
+  itemVisiblePercentThreshold: 50,
+};
+
 export default function SpotlightList({
   data,
   isParentFocused = true,
 }: SpotlightListProps) {
   const tabBarHeight = useBottomTabBarHeight();
   const setVisibleIndex = useSpotlightStore((state) => state.setVisibleIndex);
+  const setVisibleIndexRef = useRef(setVisibleIndex);
 
-  const onViewableItemsChanged = useRef(
+  useEffect(() => {
+    setVisibleIndexRef.current = setVisibleIndex;
+  }, [setVisibleIndex]);
+
+  const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {
       if (viewableItems.length > 0) {
         const visibleItem = viewableItems[0];
 
         if (visibleItem.index !== null) {
-          setVisibleIndex(visibleItem.index);
+          setVisibleIndexRef.current(visibleItem.index);
         }
       }
     },
-  ).current;
-
-  const viewabilityConfig = useRef({
-    itemVisiblePercentThreshold: 50,
-  }).current;
+    [],
+  );
 
   const renderItem = useCallback(
     ({ item, index }: { item: Spotlight; index: number }) => (
@@ -67,7 +73,7 @@ export default function SpotlightList({
       snapToInterval={height}
       decelerationRate="fast"
       onViewableItemsChanged={onViewableItemsChanged}
-      viewabilityConfig={viewabilityConfig}
+      viewabilityConfig={VIEWABILITY_CONFIG}
       drawDistance={height}
     />
   );

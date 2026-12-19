@@ -43,7 +43,7 @@ function PlaylistItem({ playlist, onPress, testID }: PlaylistItemProps) {
 
   useEffect(() => {
     if (isImageLoaded && isFirstRender.current) {
-      opacity.value = withTiming(1, { duration: ANIMATION_DURATION.slow });
+      opacity.set(withTiming(1, { duration: ANIMATION_DURATION.slow }));
       isFirstRender.current = false;
     }
   }, [isImageLoaded, opacity]);
@@ -58,13 +58,11 @@ function PlaylistItem({ playlist, onPress, testID }: PlaylistItemProps) {
   }, [onPress, playlist]);
 
   const handlePressIn = () => {
-    "worklet";
-    scale.value = withSpring(0.97, SPRING_CONFIG.default);
+    scale.set(withSpring(0.97, SPRING_CONFIG.default));
   };
 
   const handlePressOut = () => {
-    "worklet";
-    scale.value = withSpring(1, SPRING_CONFIG.bouncy);
+    scale.set(withSpring(1, SPRING_CONFIG.bouncy));
   };
 
   return (

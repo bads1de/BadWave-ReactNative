@@ -70,6 +70,23 @@ describe("getUser", () => {
     expect(mockFrom).not.toHaveBeenCalled();
   });
 
+  it("userId を指定した場合は getSession を呼ばず直接ユーザー情報を取得できる", async () => {
+    const mockUser = { id: "user2", name: "Direct User" };
+
+    mockSingle.mockResolvedValueOnce({ data: mockUser, error: null });
+    mockEq.mockReturnValue({ single: mockSingle });
+    mockSelect.mockReturnValue({ eq: mockEq });
+    mockFrom.mockReturnValue({ select: mockSelect });
+
+    const user = await getUser("user2");
+
+    expect(user).toEqual(mockUser);
+    expect(mockGetSession).not.toHaveBeenCalled();
+    expect(mockFrom).toHaveBeenCalledWith("users");
+    expect(mockSelect).toHaveBeenCalledWith("*");
+    expect(mockEq).toHaveBeenCalledWith("id", "user2");
+  });
+
   it("エラーが発生した場合", async () => {
     // モックを設定
     mockGetSession.mockResolvedValueOnce({

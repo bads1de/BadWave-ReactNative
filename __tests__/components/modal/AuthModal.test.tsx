@@ -1,6 +1,32 @@
 import React from "react";
-import { render, fireEvent } from "@testing-library/react-native";
+import { Alert } from "react-native";
+import { render, fireEvent, waitFor } from "@testing-library/react-native";
 import AuthModal from "@/components/modal/AuthModal";
+import signInWithEmailAction from "@/actions/auth/signInWithEmail";
+import signUpWithEmailAction from "@/actions/auth/signUpWithEmail";
+import signInWithGoogleIdToken from "@/actions/auth/signInWithGoogleIdToken";
+import { GoogleSignin, statusCodes } from "@react-native-google-signin/google-signin";
+
+const mockSetShowAuthModal = jest.fn();
+const mockInvalidateQueries = jest.fn();
+const mockResetQueries = jest.fn();
+
+jest.mock("@/actions/auth/signInWithEmail", () => ({
+  __esModule: true,
+  default: jest.fn(),
+}));
+jest.mock("@/actions/auth/signUpWithEmail", () => ({
+  __esModule: true,
+  default: jest.fn(),
+}));
+jest.mock("@/actions/auth/signInWithGoogleIdToken", () => ({
+  __esModule: true,
+  default: jest.fn(),
+}));
+jest.mock("@/actions/auth/signOut", () => ({
+  __esModule: true,
+  default: jest.fn(),
+}));
 
 jest.mock("@react-native-google-signin/google-signin", () => ({
   GoogleSignin: {
@@ -36,20 +62,20 @@ jest.mock("@/hooks/stores/useAuthStore", () => ({
   useAuthStore: jest.fn((selector) =>
     selector({
       showAuthModal: true,
-      setShowAuthModal: jest.fn(),
-    })
+      setShowAuthModal: mockSetShowAuthModal,
+    }),
   ),
 }));
 
 jest.mock("@tanstack/react-query", () => ({
   useQueryClient: jest.fn(() => ({
-    invalidateQueries: jest.fn(),
-    resetQueries: jest.fn(),
+    invalidateQueries: mockInvalidateQueries,
+    resetQueries: mockResetQueries,
   })),
 }));
 
 jest.mock("expo-linear-gradient", () => ({
-  LinearGradient: ({ children, ...props }: any) => children,
+  LinearGradient: ({ children }: any) => children,
 }));
 
 jest.mock("lucide-react-native", () => ({
@@ -72,7 +98,7 @@ jest.mock("@/hooks/stores/useThemeStore", () => ({
         card: "#111111",
         border: "#333333",
       },
-    })
+    }),
   ),
 }));
 
@@ -86,8 +112,15 @@ jest.mock("@/constants/theme", () => ({
 }));
 
 describe("AuthModal", () => {
+  let alertSpy: jest.SpyInstance;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    alertSpy = jest.spyOn(Alert, "alert").mockImplementation(jest.fn());
+  });
+
+  afterEach(() => {
+    alertSpy.mockRestore();
   });
 
   it("should render login form when no session", () => {
@@ -118,5 +151,101 @@ describe("AuthModal", () => {
   it("should render Google login button", () => {
     const { getByText } = render(<AuthModal />);
     expect(getByText("Googleでログイン")).toBeTruthy();
+  });
+
+  it("メールログイン成功時にモーダルを閉じ、loading を解除する", async () => {
+    (signInWithEmailAction as jest.Mock).mockResolvedValueOnce(undefined);
+    const { getByPlaceholderText, getByText } = render(<AuthModal />);
+
+    fireEvent.changeText(
+      getByPlaceholderText("メールアドレス"),
+      "user@example.com",
+    );
+    fireEvent.changeText(getByPlaceholderText("パスワード"), "secret123");
+    fireEvent.press(getByText("ログイン"));
+
+    await waitFor(() => {
+      expect(signInWithEmailAction).toHaveBeenCalledWith(
+        "user@example.com",
+        "secret123",
+      );
+      expect(mockInvalidateQueries).toHaveBeenCalled();
+      expect(mockSetShowAuthModal).toHaveBeenCalledWith(false);
+    });
+    expect(getByText("ログイン")).toBeTruthy();
+  });
+
+  it("メールログイン失敗時にアラートを表示し、loading を解除する", async () => {
+    (signInWithEmailAction as jest.Mock).mockRejectedValueOnce(
+      new Error("Invalid credentials"),
+    );
+    const { getByPlaceholderText, getByText } = render(<AuthModal />);
+
+    fireEvent.changeText(
+      getByPlaceholderText("メールアドレス"),
+      "user@example.com",
+    );
+    fireEvent.changeText(getByPlaceholderText("パスワード"), "wrong");
+    fireEvent.press(getByText("ログイン"));
+
+    await waitFor(() => {
+      expect(alertSpy).toHaveBeenCalledWith("エラー", "Invalid credentials");
+    });
+    expect(getByText("ログイン")).toBeTruthy();
+  });
+
+  it("サインアップ成功時にログイン画面へ戻し、loading を解除する", async () => {
+    (signUpWithEmailAction as jest.Mock).mockResolvedValueOnce(undefined);
+    const { getByPlaceholderText, getByText } = render(<AuthModal />);
+
+    fireEvent.press(getByText("アカウントをお持ちでない方はこちら"));
+    fireEvent.changeText(
+      getByPlaceholderText("メールアドレス"),
+      "new@example.com",
+    );
+    fireEvent.changeText(getByPlaceholderText("パスワード"), "secret123");
+    fireEvent.changeText(
+      getByPlaceholderText("パスワード（確認用）"),
+      "secret123",
+    );
+    fireEvent.press(getByText("アカウントを作成"));
+
+    await waitFor(() => {
+      expect(signUpWithEmailAction).toHaveBeenCalledWith(
+        "new@example.com",
+        "secret123",
+      );
+      expect(getByText("ログイン")).toBeTruthy();
+    });
+  });
+
+  it("Google ログイン成功時・キャンセル時に loading を解除する", async () => {
+    (GoogleSignin.hasPlayServices as jest.Mock).mockResolvedValueOnce(true);
+    (GoogleSignin.signIn as jest.Mock).mockResolvedValueOnce({
+      data: { idToken: "id-token-1" },
+    });
+    (signInWithGoogleIdToken as jest.Mock).mockResolvedValueOnce(undefined);
+
+    const { getByText } = render(<AuthModal />);
+    fireEvent.press(getByText("Googleでログイン"));
+
+    await waitFor(() => {
+      expect(signInWithGoogleIdToken).toHaveBeenCalledWith("id-token-1");
+      expect(mockSetShowAuthModal).toHaveBeenCalledWith(false);
+    });
+
+    // キャンセル時はアラートを出さずに loading 解除
+    const cancelErr = Object.assign(new Error("cancelled"), {
+      code: statusCodes.SIGN_IN_CANCELLED,
+    });
+    (GoogleSignin.hasPlayServices as jest.Mock).mockResolvedValueOnce(true);
+    (GoogleSignin.signIn as jest.Mock).mockRejectedValueOnce(cancelErr);
+
+    fireEvent.press(getByText("Googleでログイン"));
+
+    await waitFor(() => {
+      expect(getByText("ログイン")).toBeTruthy();
+    });
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 });

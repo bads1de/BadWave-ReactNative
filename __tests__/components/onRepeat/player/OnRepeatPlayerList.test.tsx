@@ -1,17 +1,28 @@
 import React from "react";
-import { render } from "@testing-library/react-native";
+import { render, act } from "@testing-library/react-native";
 import OnRepeatPlayerList from "@/components/onRepeat/player/OnRepeatPlayerList";
 import Song from "@/types";
 
+let capturedFlashListProps: any = null;
+
 // FlashList をモック（テスト環境では正しくレンダリングされないため）
 jest.mock("@shopify/flash-list", () => {
+  const React = require("react");
   const { View } = require("react-native");
   return {
-    FlashList: ({ data, renderItem }: any) => (
-      <View testID="flash-list">
-        {data.map((item: any, index: number) => renderItem({ item, index }))}
-      </View>
-    ),
+    FlashList: (props: any) => {
+      capturedFlashListProps = props;
+      const { data, renderItem, keyExtractor } = props;
+      return (
+        <View testID="flash-list">
+          {data.map((item: any, index: number) => (
+            <React.Fragment key={keyExtractor ? keyExtractor(item, index) : index}>
+              {renderItem({ item, index })}
+            </React.Fragment>
+          ))}
+        </View>
+      );
+    },
   };
 });
 
@@ -64,6 +75,10 @@ describe("OnRepeatPlayerList", () => {
       created_at: "2024-01-01",
     },
   ];
+
+  beforeEach(() => {
+    capturedFlashListProps = null;
+  });
 
   it("曲のリストをレンダリングすること", () => {
     const { getByText } = render(
@@ -119,5 +134,65 @@ describe("OnRepeatPlayerList", () => {
 
     expect(queryByTestId("on-repeat-player-item-1")).toBeNull();
   });
+
+  it("currentIndex や onIndexChange が変わっても onViewableItemsChanged と viewabilityConfig の参照が維持され、最新の onIndexChange が呼ばれること", () => {
+    const firstOnIndexChange = jest.fn();
+    const secondOnIndexChange = jest.fn();
+
+    const { rerender } = render(
+      <OnRepeatPlayerList
+        songs={mockSongs}
+        currentIndex={0}
+        onIndexChange={firstOnIndexChange}
+      />,
+    );
+
+    const initialOnViewableItemsChanged =
+      capturedFlashListProps.onViewableItemsChanged;
+    const initialViewabilityConfig = capturedFlashListProps.viewabilityConfig;
+
+    rerender(
+      <OnRepeatPlayerList
+        songs={mockSongs}
+        currentIndex={1}
+        onIndexChange={secondOnIndexChange}
+      />,
+    );
+
+    // FlashList 要件: マウント後に参照が変わらないこと
+    expect(capturedFlashListProps.onViewableItemsChanged).toBe(
+      initialOnViewableItemsChanged,
+    );
+    expect(capturedFlashListProps.viewabilityConfig).toBe(
+      initialViewabilityConfig,
+    );
+    expect(capturedFlashListProps.viewabilityConfig).toEqual({
+      itemVisiblePercentThreshold: 50,
+    });
+
+    // currentIndex と同じ値・空配列・index null では呼ばれないこと
+    act(() => {
+      capturedFlashListProps.onViewableItemsChanged({
+        viewableItems: [{ index: 1 }],
+      });
+      capturedFlashListProps.onViewableItemsChanged({ viewableItems: [] });
+      capturedFlashListProps.onViewableItemsChanged({
+        viewableItems: [{ index: null }],
+      });
+    });
+    expect(firstOnIndexChange).not.toHaveBeenCalled();
+    expect(secondOnIndexChange).not.toHaveBeenCalled();
+
+    // 別インデックスで発火時は最新の onIndexChange が呼ばれること
+    act(() => {
+      capturedFlashListProps.onViewableItemsChanged({
+        viewableItems: [{ index: 2 }],
+      });
+    });
+    expect(firstOnIndexChange).not.toHaveBeenCalled();
+    expect(secondOnIndexChange).toHaveBeenCalledTimes(1);
+    expect(secondOnIndexChange).toHaveBeenCalledWith(2);
+  });
 });
+
 

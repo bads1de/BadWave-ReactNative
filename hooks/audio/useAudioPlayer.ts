@@ -52,7 +52,10 @@ function usePlaybackActions({
       const activeContextId = overrideContextId ?? contextId;
 
       return safeAsyncOperation(async () => {
-        if (song?.id === currentSong?.id || (!song && currentSong)) {
+        const songId = song?.id;
+        const currentSongId = currentSong?.id;
+        const isSameSong = songId === currentSongId;
+        if (isSameSong || (!song && currentSong)) {
           if (isPlaying) {
             TrackPlayer.pause();
           } else {

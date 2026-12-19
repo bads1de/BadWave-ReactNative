@@ -159,6 +159,9 @@ describe("useOnRepeatPlayer", () => {
       });
       expect(mockVideoPlayer.currentTime).toBe(90);
 
+      // 再生位置が進んだ状態にしてから同じ startPercentage を持つ別曲へ切替
+      mockVideoPlayer.currentTime = 120;
+
       const newSong: Song = {
         ...songWithVideo,
         id: "2",
@@ -167,11 +170,64 @@ describe("useOnRepeatPlayer", () => {
 
       rerender({ song: newSong });
 
-      // 新しい曲でもシークが実行されること
+      // 新しい曲でも確実にシークが再実行され 90 に戻ること
       act(() => {
         jest.advanceTimersByTime(300);
       });
       expect(mockVideoPlayer.currentTime).toBe(90);
+    });
+
+    it("動画プレイヤーと音声プレイヤーが別インスタンスでも両方をシークして再生すること", () => {
+      const videoPlayerInstance = {
+        play: jest.fn(),
+        pause: jest.fn(),
+        loop: false,
+        muted: false,
+        duration: 180,
+        currentTime: 0,
+      };
+      const audioPlayerInstance = {
+        play: jest.fn(),
+        pause: jest.fn(),
+        loop: false,
+        duration: 180,
+        currentTime: 0,
+      };
+
+      (useVideoPlayer as jest.Mock)
+        .mockReturnValueOnce(videoPlayerInstance)
+        .mockReturnValueOnce(audioPlayerInstance);
+
+      renderHook(() => useOnRepeatPlayer(songWithVideo, true));
+
+      act(() => {
+        jest.advanceTimersByTime(300);
+      });
+
+      expect(videoPlayerInstance.currentTime).toBe(90);
+      expect(audioPlayerInstance.currentTime).toBe(90);
+      expect(videoPlayerInstance.play).toHaveBeenCalled();
+      expect(audioPlayerInstance.play).toHaveBeenCalled();
+    });
+
+    it("duration が遅延確定した後にシークと再生が行われること", () => {
+      mockVideoPlayer.duration = 0;
+
+      renderHook(() => useOnRepeatPlayer(songWithVideo, true));
+
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(mockVideoPlayer.currentTime).toBe(0);
+      expect(mockVideoPlayer.play).not.toHaveBeenCalled();
+
+      mockVideoPlayer.duration = 200;
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+
+      expect(mockVideoPlayer.currentTime).toBe(100);
+      expect(mockVideoPlayer.play).toHaveBeenCalled();
     });
   });
 

@@ -6,6 +6,10 @@ import OnRepeatPlayerItem from "@/components/onRepeat/player/OnRepeatPlayerItem"
 
 const { height } = Dimensions.get("screen");
 
+const VIEWABILITY_CONFIG = {
+  itemVisiblePercentThreshold: 50,
+};
+
 interface OnRepeatPlayerListProps {
   /** 表示する曲のリスト */
   songs: Song[];
@@ -29,14 +33,19 @@ export default function OnRepeatPlayerList({
 }: OnRepeatPlayerListProps) {
   const listRef = useRef<FlashListRef<Song>>(null);
   const hasScrolledRef = useRef(false);
-  // 現在のインデックスをrefで保持（onViewableItemsChanged内からアクセスするため）
+  // 現在のインデックスとコールバックをrefで保持（onViewableItemsChangedの参照を固定しつつ最新値を参照するため）
   const currentIndexRef = useRef(currentIndex);
+  const onIndexChangeRef = useRef(onIndexChange);
 
   useEffect(() => {
     currentIndexRef.current = currentIndex;
   }, [currentIndex]);
 
-  const onViewableItemsChanged = useRef(
+  useEffect(() => {
+    onIndexChangeRef.current = onIndexChange;
+  }, [onIndexChange]);
+
+  const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {
       if (viewableItems.length > 0) {
         const visibleItem = viewableItems[0];
@@ -44,15 +53,12 @@ export default function OnRepeatPlayerList({
           visibleItem.index !== null &&
           visibleItem.index !== currentIndexRef.current
         ) {
-          onIndexChange(visibleItem.index);
+          onIndexChangeRef.current(visibleItem.index);
         }
       }
     },
-  ).current;
-
-  const viewabilityConfig = useRef({
-    itemVisiblePercentThreshold: 50,
-  }).current;
+    [],
+  );
 
   const renderItem = useCallback(
     ({ item, index }: { item: Song; index: number }) => {
@@ -126,7 +132,7 @@ export default function OnRepeatPlayerList({
       snapToInterval={height}
       decelerationRate="fast"
       onViewableItemsChanged={onViewableItemsChanged}
-      viewabilityConfig={viewabilityConfig}
+      viewabilityConfig={VIEWABILITY_CONFIG}
       drawDistance={height}
       initialScrollIndex={currentIndex}
     />

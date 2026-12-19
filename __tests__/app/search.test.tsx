@@ -7,6 +7,10 @@ jest.mock("react-native-reanimated", () => {
   const Reanimated = require("react-native-reanimated/mock");
   return Reanimated;
 });
+const mockSearchBar = jest.fn((_props: any) => null);
+jest.mock("@/components/search/SearchBar", () => ({
+  SearchBar: (props: any) => mockSearchBar(props),
+}));
 jest.mock("@/components/item/ListItem", () => ({
   __esModule: true,
   default: () => null,
@@ -64,6 +68,7 @@ describe("SearchScreen", () => {
   let queryClient: QueryClient;
 
   beforeEach(() => {
+    jest.clearAllMocks();
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -81,5 +86,16 @@ describe("SearchScreen", () => {
   it("renders without crashing", () => {
     const { UNSAFE_root } = render(<SearchScreen />, { wrapper });
     expect(UNSAFE_root).toBeTruthy();
+  });
+
+  it("SearchBar に不要な onInputChange を渡さない", () => {
+    render(<SearchScreen />, { wrapper });
+
+    expect(mockSearchBar).toHaveBeenCalled();
+    const lastCallProps =
+      mockSearchBar.mock.calls[mockSearchBar.mock.calls.length - 1][0];
+    expect(lastCallProps.onInputChange).toBeUndefined();
+    expect(typeof lastCallProps.onDebouncedChange).toBe("function");
+    expect(typeof lastCallProps.onSubmit).toBe("function");
   });
 });

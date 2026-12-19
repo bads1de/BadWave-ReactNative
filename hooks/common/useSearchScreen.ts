@@ -16,15 +16,12 @@ export type SearchType = "songs" | "playlists";
  * 検索画面のビジネスロジックをまとめたカスタムフック。
  *
  * - debouncedQuery: Supabase へのクエリ用（300ms後に更新）
- * - rawQuery: 履歴の表示/非表示の即時判定用
  * - controlledValue: SearchBar に外部から値を注入する場合（履歴選択時）
  */
 export function useSearchScreen() {
   const router = useRouter();
 
   // --- クエリ状態 ---
-  // rawQuery: キー入力のたびに即時更新（履歴表示の制御に使う）
-  const [rawQuery, setRawQuery] = useState("");
   // debouncedQuery: 実際の検索に使う（SearchBar 内でデバウンスされた値）
   const [debouncedQuery, setDebouncedQuery] = useState("");
   // controlledValue: 履歴から選択したとき SearchBar に値を渡す
@@ -86,12 +83,10 @@ export function useSearchScreen() {
   });
 
   const handleHistorySelect = useStableCallback((query: string) => {
-    setRawQuery(query);
     setDebouncedQuery(query);
     setControlledValue(query);
   });
 
-  const stableSetRawQuery = useStableCallback((val: string) => setRawQuery(val));
   const stableSetDebouncedQuery = useStableCallback((val: string) => setDebouncedQuery(val));
   const stableSetSearchType = useStableCallback((val: SearchType) => setSearchType(val));
 
@@ -106,7 +101,6 @@ export function useSearchScreen() {
 
   return {
     // 状態
-    rawQuery,
     debouncedQuery,
     controlledValue,
     searchType,
@@ -120,7 +114,6 @@ export function useSearchScreen() {
     showHistory,
     showEmptyState,
     // ハンドラ
-    setRawQuery: stableSetRawQuery,
     setDebouncedQuery: stableSetDebouncedQuery,
     setSearchType: stableSetSearchType,
     handleSongPress,

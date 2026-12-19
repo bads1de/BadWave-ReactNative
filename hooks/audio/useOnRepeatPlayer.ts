@@ -1,7 +1,16 @@
 import { useEffect, useRef } from "react";
-import { useVideoPlayer, VideoSource } from "expo-video";
+import { useVideoPlayer, VideoPlayer, VideoSource } from "expo-video";
 import Song from "@/types";
 import { useOnRepeatStore } from "@/hooks/stores/useOnRepeatStore";
+
+function setPlayerCurrentTime(
+  player: VideoPlayer | null | undefined,
+  currentTime: number,
+): void {
+  if (player) {
+    player.currentTime = currentTime;
+  }
+}
 
 /**
  * OnRepeat Player 用の再生制御フック
@@ -30,8 +39,9 @@ export const useOnRepeatPlayer = (
   const startPercentage = useOnRepeatStore(
     (state) => state.startPercentages[song.id]
   );
-  
+
   const hasSeekedRef = useRef(false);
+  const prevSongIdRef = useRef<string | null>(song.id);
 
   // 動画プレイヤー (isVisible または isPreloading の場合にリソースを確保)
   const videoPlayerSource = hasVideo && (isVisible || isPreloading) ? song.video_path : null;
@@ -61,6 +71,14 @@ export const useOnRepeatPlayer = (
     },
   );
 
+  // 曲が変わったら再生位置の記憶をリセット（シーク処理より前に実行）
+  useEffect(() => {
+    if (prevSongIdRef.current !== song.id) {
+      hasSeekedRef.current = false;
+      prevSongIdRef.current = song.id;
+    }
+  }, [song.id]);
+
   // プリフェッチ・シーク処理 (両方のプレイヤーを同期)
   useEffect(() => {
     // startPercentageがない（ストアが初期化されていない）場合は何もしない
@@ -73,12 +91,8 @@ export const useOnRepeatPlayer = (
         if (duration && duration > 0) {
           const seekPosition = duration * startPercentage;
 
-          if (videoPlayer) {
-            // eslint-disable-next-line react-hooks/immutability
-            videoPlayer.currentTime = seekPosition;
-          }
-          // eslint-disable-next-line react-hooks/immutability
-          audioPlayer.currentTime = seekPosition;
+          setPlayerCurrentTime(videoPlayer, seekPosition);
+          setPlayerCurrentTime(audioPlayer, seekPosition);
           hasSeekedRef.current = true;
 
           // 表示中の場合は再生開始
@@ -103,7 +117,7 @@ export const useOnRepeatPlayer = (
         clearTimeout(timeout);
       };
     }
-  }, [isVisible, isPreloading, videoPlayer, audioPlayer, startPercentage]);
+  }, [song.id, isVisible, isPreloading, videoPlayer, audioPlayer, startPercentage]);
 
   // 再生・一時停止制御
   useEffect(() => {
@@ -117,15 +131,6 @@ export const useOnRepeatPlayer = (
       audioPlayer.pause();
     }
   }, [isVisible, videoPlayer, audioPlayer]);
-
-  // 曲が変わったら再生位置の記憶をリセット
-  // eslint-disable-next-line react-hooks/refs
-  const prevSongIdRef = useRef<string | null>(null);
-  // eslint-disable-next-line react-hooks/refs
-  if (prevSongIdRef.current !== song.id) {
-    hasSeekedRef.current = false;
-    prevSongIdRef.current = song.id;
-  }
 
   return {
     player: videoPlayer,

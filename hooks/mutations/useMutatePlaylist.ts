@@ -22,6 +22,25 @@ interface DeletePlaylistVariables {
   playlistId: string;
 }
 
+/**
+ * 対象プレイリストが公開状態かどうかをローカルキャッシュから判定する。
+ * キャッシュに存在せず判定できない場合は安全側（無効化する）に倒す。
+ */
+function shouldInvalidatePublicPlaylists(
+  playlistId: string,
+  previousPlaylist: Playlist | null | undefined,
+  previousPlaylists: Playlist[] | undefined,
+): boolean {
+  const target =
+    previousPlaylist ?? previousPlaylists?.find((p) => p.id === playlistId);
+
+  if (!target || typeof target.is_public !== "boolean") {
+    return true;
+  }
+
+  return target.is_public;
+}
+
 export function useMutatePlaylist(userId?: string) {
   const queryClient = useQueryClient();
   const { isOnline } = useNetworkStatus();
@@ -75,7 +94,10 @@ export function useMutatePlaylist(userId?: string) {
         queryKey: queryKeys.playlistById(playlistId),
       });
       queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.getPublicPlaylists],
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "list"],
+      });
+      queryClient.invalidateQueries({
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "detail", playlistId],
       });
     },
     onError: (_error, { playlistId }, context) => {
@@ -125,6 +147,11 @@ export function useMutatePlaylist(userId?: string) {
       const previousPlaylist = queryClient.getQueryData<Playlist>(
         queryKeys.playlistById(playlistId),
       );
+      const shouldInvalidatePublic = shouldInvalidatePublicPlaylists(
+        playlistId,
+        previousPlaylist,
+        previousPlaylists,
+      );
 
       queryClient.setQueryData<Playlist[]>(playlistsKey, (old) =>
         (old || []).map((p) => (p.id === playlistId ? { ...p, title } : p)),
@@ -134,16 +161,21 @@ export function useMutatePlaylist(userId?: string) {
         (old) => (old ? { ...old, title } : old),
       );
 
-      return { previousPlaylists, previousPlaylist };
+      return { previousPlaylists, previousPlaylist, shouldInvalidatePublic };
     },
-    onSuccess: ({ playlistId }) => {
+    onSuccess: ({ playlistId }, _variables, context) => {
       queryClient.invalidateQueries({ queryKey: playlistsKey });
       queryClient.invalidateQueries({
         queryKey: queryKeys.playlistById(playlistId),
       });
-      queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.getPublicPlaylists],
-      });
+      if (context?.shouldInvalidatePublic ?? true) {
+        queryClient.invalidateQueries({
+          queryKey: [CACHED_QUERIES.getPublicPlaylists, "list"],
+        });
+        queryClient.invalidateQueries({
+          queryKey: [CACHED_QUERIES.getPublicPlaylists, "detail", playlistId],
+        });
+      }
     },
     onError: (_error, { playlistId }, context) => {
       if (context?.previousPlaylists) {
@@ -192,6 +224,11 @@ export function useMutatePlaylist(userId?: string) {
       const previousPlaylist = queryClient.getQueryData<Playlist | null>(
         queryKeys.playlistById(playlistId),
       );
+      const shouldInvalidatePublic = shouldInvalidatePublicPlaylists(
+        playlistId,
+        previousPlaylist,
+        previousPlaylists,
+      );
 
       queryClient.setQueryData<Playlist[]>(playlistsKey, (old) =>
         (old || []).filter((p) => p.id !== playlistId),
@@ -201,9 +238,9 @@ export function useMutatePlaylist(userId?: string) {
         null,
       );
 
-      return { previousPlaylists, previousPlaylist };
+      return { previousPlaylists, previousPlaylist, shouldInvalidatePublic };
     },
-    onSuccess: ({ playlistId }) => {
+    onSuccess: ({ playlistId }, _variables, context) => {
       queryClient.invalidateQueries({ queryKey: playlistsKey });
       queryClient.invalidateQueries({
         queryKey: queryKeys.playlistById(playlistId),
@@ -211,9 +248,14 @@ export function useMutatePlaylist(userId?: string) {
       queryClient.invalidateQueries({
         queryKey: queryKeys.playlistSongs(playlistId),
       });
-      queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.getPublicPlaylists],
-      });
+      if (context?.shouldInvalidatePublic ?? true) {
+        queryClient.invalidateQueries({
+          queryKey: [CACHED_QUERIES.getPublicPlaylists, "list"],
+        });
+        queryClient.removeQueries({
+          queryKey: [CACHED_QUERIES.getPublicPlaylists, "detail", playlistId],
+        });
+      }
     },
     onError: (_error, { playlistId }, context) => {
       if (context?.previousPlaylists) {

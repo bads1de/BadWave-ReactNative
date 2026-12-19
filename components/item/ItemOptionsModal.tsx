@@ -128,32 +128,38 @@ function ItemOptionsModal({
     label: string,
     Icon: IconComponent,
     onPress: () => void,
-    color: string = colors.text,
+    color?: string,
     isDisabled: boolean = false,
     testID?: string,
-  ) => (
-    <TouchableOpacity
-      style={[styles.option, isDisabled && styles.optionDisabled]}
-      onPress={onPress}
-      disabled={isDisabled}
-      testID={testID}
-    >
-      <View
-        style={[
-          styles.iconWrapper,
-          {
-            backgroundColor:
-              color === colors.error
-                ? colors.error + "20"
-                : "rgba(255,255,255,0.05)",
-          },
-        ]}
+  ) => {
+    const resolvedColor = color ?? colors.text;
+
+    return (
+      <TouchableOpacity
+        style={[styles.option, isDisabled && styles.optionDisabled]}
+        onPress={onPress}
+        disabled={isDisabled}
+        testID={testID}
       >
-        <Icon size={20} color={color} strokeWidth={1.5} />
-      </View>
-      <Text style={[styles.optionText, { color }]}>{label}</Text>
-    </TouchableOpacity>
-  );
+        <View
+          style={[
+            styles.iconWrapper,
+            {
+              backgroundColor:
+                resolvedColor === colors.error
+                  ? colors.error + "20"
+                  : "rgba(255,255,255,0.05)",
+            },
+          ]}
+        >
+          <Icon size={20} color={resolvedColor} strokeWidth={1.5} />
+        </View>
+        <Text style={[styles.optionText, { color: resolvedColor }]}>
+          {label}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <BottomSheet

@@ -28,9 +28,11 @@ module.exports = {
     // TypeScriptが解決をチェックするため、ESLint側での重複チェックを無効にして高速化・安定化
     "import/no-unresolved": "off",
     "react-hooks/exhaustive-deps": "warn",
-    "react-hooks/refs": "off", // FlashList の onViewableItemsChanged 等で ref.current を使用するため
-    "react-hooks/immutability": "off", // react-native-reanimated の sharedValue.value は意図的に可変
-    "react-hooks/set-state-in-effect": "off", // モーダルの開閉アニメーション等で setState を使用するため
+    // react-hooks/refs は extends: "expo" 既定の "error" をそのまま適用（全ファイル違反 0 件）
+    // react-hooks/immutability / set-state-in-effect は既存残存箇所があるため段階的に "warn" へ復帰
+    // （残存: immutability=未使用 GenreCard.tsx 6件, set-state-in-effect=NextSong.tsx / AddPlaylist.tsx 計2件）
+    "react-hooks/immutability": "warn",
+    "react-hooks/set-state-in-effect": "warn",
     "react/display-name": "off", // テストなどで無名コンポーネントを使う場合にうるさいため
   },
   settings: {

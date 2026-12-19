@@ -1,6 +1,7 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { getOfflineStorageService } from "@/hooks/audio/TrackPlayer/utils";
+import { mmkvPersister } from "@/lib/storage/mmkv-persister";
 import { CACHED_QUERIES } from "@/constants";
 
 /**
@@ -34,6 +35,34 @@ export function formatBytes(bytes: number): string {
   const sizes = ["B", "KB", "MB", "GB"];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
+}
+
+/**
+ * 全ダウンロード削除とキャッシュ無効化を実行する（React Compiler 最適化のためフック外へ分離）
+ */
+async function clearAllDownloadsWithInvalidation(
+  queryClient: QueryClient,
+): Promise<void> {
+  try {
+    const offlineStorageService = getOfflineStorageService();
+    const result = await offlineStorageService.clearAllDownloads();
+    if (result && !result.success) {
+      throw new Error(result.error || "ダウンロードの削除に失敗しました");
+    }
+  } catch (error) {
+    console.error("Failed to delete downloads:", error);
+    throw error;
+  } finally {
+    // 部分削除であってもキャッシュを無効化して最新状態へ同期する
+    queryClient.invalidateQueries({
+      queryKey: [CACHED_QUERIES.downloadedSongs],
+    });
+    queryClient.invalidateQueries({ queryKey: [CACHED_QUERIES.storageSize] });
+    // 各曲の個別ダウンロードステータスも無効化（プレフィックスマッチ）
+    queryClient.invalidateQueries({
+      queryKey: [CACHED_QUERIES.downloadStatus],
+    });
+  }
 }
 
 /**
@@ -77,34 +106,16 @@ export function useStorageInfo(): StorageInfo & StorageActions {
 
   // 直接削除を実行する関数（UI側で確認後に呼び出す）
   const deleteAllDownloads = useCallback(async () => {
-    try {
-      const offlineStorageService = getOfflineStorageService();
-      const result = await offlineStorageService.clearAllDownloads();
-      if (result && !result.success) {
-        throw new Error(result.error || "ダウンロードの削除に失敗しました");
-      }
-    } catch (error) {
-      console.error("Failed to delete downloads:", error);
-      throw error;
-    } finally {
-      // 部分削除であってもキャッシュを無効化して最新状態へ同期する
-      queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.downloadedSongs],
-      });
-      queryClient.invalidateQueries({ queryKey: [CACHED_QUERIES.storageSize] });
-      // 各曲の個別ダウンロードステータスも無効化（プレフィックスマッチ）
-      queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.downloadStatus],
-      });
-    }
+    await clearAllDownloadsWithInvalidation(queryClient);
   }, [queryClient]);
 
   // 元のメソッド名も互換性のために残すが、Alertは削除する
   const clearAllDownloads = deleteAllDownloads;
 
-  // QueryClientキャッシュをクリア
+  // QueryClientキャッシュと MMKV 永続キャッシュを即時クリア
   const clearQueryCache = useCallback(() => {
     queryClient.clear();
+    void mmkvPersister.removeClient();
   }, [queryClient]);
 
   // ストレージ情報を更新

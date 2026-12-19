@@ -4,6 +4,8 @@ import { Text } from "react-native";
 import {
   QueryProvider,
   queryClient,
+  shouldDehydrateQuery,
+  shouldRetryQuery,
   SQLITE_VACUUM_STORAGE_KEY,
   SQLITE_VACUUM_INTERVAL_MS,
   STORAGE_OPTIMIZATION_DELAY_MS,
@@ -12,7 +14,12 @@ import { onlineManager } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { expoDb } from "@/lib/db/client";
 import { storage } from "@/lib/storage/mmkv-storage";
-import { QueryPersistenceManager } from "@/lib/storage/query-persistence-manager";
+import { CACHED_QUERIES } from "@/constants";
+import {
+  AUTH_ERRORS,
+  NETWORK_ERRORS,
+  PLAYLIST_ERRORS,
+} from "@/constants/errorMessages";
 
 // モック
 jest.mock("@tanstack/react-query-persist-client", () => ({
@@ -49,19 +56,16 @@ jest.mock("@/lib/storage/mmkv-storage", () => ({
   },
 }));
 
-const mockCleanUpOldCache = jest.fn();
-jest.mock("@/lib/storage/query-persistence-manager", () => ({
-  QueryPersistenceManager: jest.fn().mockImplementation(() => ({
-    cleanUpOldCache: mockCleanUpOldCache,
-  })),
-}));
-
-jest.mock("@/constants", () => ({
-  CACHE_CONFIG: {
-    staleTime: 1000 * 60 * 5,
-    gcTime: 1000 * 60 * 60 * 24,
-  },
-}));
+jest.mock("@/constants", () => {
+  const actual = jest.requireActual("@/constants");
+  return {
+    ...actual,
+    CACHE_CONFIG: {
+      staleTime: 1000 * 60 * 5,
+      gcTime: 1000 * 60 * 60 * 24,
+    },
+  };
+});
 
 describe("QueryProvider", () => {
   beforeEach(() => {
@@ -99,19 +103,28 @@ describe("QueryProvider", () => {
         client: queryClient,
         persistOptions: expect.objectContaining({
           maxAge: 1000 * 60 * 60 * 24,
+          dehydrateOptions: expect.objectContaining({
+            shouldDehydrateQuery,
+          }),
         }),
       }),
       undefined,
     );
   });
 
-  it("オンライン時に onSuccess が呼ばれると、ミューテーションを再開すること", async () => {
+  it("オンライン時に onSuccess が呼ばれると、ミューテーションを非ブロッキングで再開すること", async () => {
     (onlineManager.isOnline as jest.Mock).mockReturnValue(true);
 
-    // queryClient のメソッドをスパイ
+    // 解決しない Promise を返しても onSuccess 自体はブロックせず即完了すること
+    let resolveResume!: () => void;
     const resumeSpy = jest
       .spyOn(queryClient, "resumePausedMutations")
-      .mockResolvedValue(undefined as any);
+      .mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveResume = resolve;
+          }),
+      );
 
     render(
       <QueryProvider>
@@ -119,14 +132,46 @@ describe("QueryProvider", () => {
       </QueryProvider>,
     );
 
-    // PersistQueryClientProvider の props から onSuccess を取得して実行
     const { onSuccess } = (PersistQueryClientProvider as jest.Mock).mock
       .calls[0][0];
-    await onSuccess();
 
-    expect(resumeSpy).toHaveBeenCalled();
+    const result = onSuccess();
+
+    // Promise を返さず同期完了（isRestoring をブロックしない）
+    expect(result).toBeUndefined();
+    expect(resumeSpy).toHaveBeenCalledTimes(1);
+
+    resolveResume();
+    resumeSpy.mockRestore();
+  });
+
+  it("resumePausedMutations が失敗してもエラーを握りつぶしてログ出力すること", async () => {
+    (onlineManager.isOnline as jest.Mock).mockReturnValue(true);
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const resumeSpy = jest
+      .spyOn(queryClient, "resumePausedMutations")
+      .mockRejectedValue(new Error("resume failed"));
+
+    render(
+      <QueryProvider>
+        <Text>Test Child</Text>
+      </QueryProvider>,
+    );
+
+    const { onSuccess } = (PersistQueryClientProvider as jest.Mock).mock
+      .calls[0][0];
+    onSuccess();
+
+    // マイクロタスクを消化して catch ハンドラを実行させる
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(consoleErrorSpy).toHaveBeenCalled();
 
     resumeSpy.mockRestore();
+    consoleErrorSpy.mockRestore();
   });
 
   it("オフライン時に onSuccess が呼ばれても、クエリの更新を行わないこと", async () => {
@@ -177,8 +222,6 @@ describe("QueryProvider", () => {
         SQLITE_VACUUM_STORAGE_KEY,
         expect.any(String),
       );
-      expect(QueryPersistenceManager).not.toHaveBeenCalled();
-      expect(mockCleanUpOldCache).not.toHaveBeenCalled();
     });
 
     it("前回 VACUUM から 7 日未満の場合、VACUUM; ではなく PRAGMA optimize; が実行されること", async () => {
@@ -248,6 +291,110 @@ describe("QueryProvider", () => {
       });
 
       expect(expoDb.execAsync).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("shouldDehydrateQuery（MMKV 永続化フィルタ）", () => {
+    const createMockQuery = (
+      queryKey: readonly unknown[],
+      status: "success" | "pending" | "error" = "success",
+    ) =>
+      ({
+        queryKey,
+        state: { status },
+      }) as any;
+
+    it.each([
+      [[CACHED_QUERIES.user]],
+      [[CACHED_QUERIES.user, "user-1"]],
+      [[CACHED_QUERIES.getPublicPlaylists, "list", 10]],
+      [[CACHED_QUERIES.getPublicPlaylists, "playlist-1"]],
+      [[CACHED_QUERIES.topPlayedSongs, "user-1"]],
+      [[CACHED_QUERIES.songsByGenre, "City Pop"]],
+    ])("成功状態の純粋リモートクエリ %j は永続化対象にする", (queryKey) => {
+      expect(shouldDehydrateQuery(createMockQuery(queryKey, "success"))).toBe(
+        true,
+      );
+    });
+
+    it("成功状態以外（pending / error）は永続化しない", () => {
+      expect(
+        shouldDehydrateQuery(createMockQuery([CACHED_QUERIES.user], "pending")),
+      ).toBe(false);
+      expect(
+        shouldDehydrateQuery(createMockQuery([CACHED_QUERIES.user], "error")),
+      ).toBe(false);
+    });
+
+    it.each([
+      [[CACHED_QUERIES.songs, "local"]],
+      [[CACHED_QUERIES.song, "local", "song-1"]],
+      [[CACHED_QUERIES.spotlights, "local"]],
+      [[CACHED_QUERIES.trendsSongs, "all", "local"]],
+      [[CACHED_QUERIES.getRecommendations, "user-1", "local"]],
+      [[CACHED_QUERIES.songs, "sync"]],
+      [[CACHED_QUERIES.likedSongs, "sync", "user-1"]],
+      [[CACHED_QUERIES.songs, CACHED_QUERIES.search, "query"]],
+      [[CACHED_QUERIES.playlists, CACHED_QUERIES.search, "query"]],
+      [[CACHED_QUERIES.likedSongs, "user-1"]],
+      [[CACHED_QUERIES.likedSongs, "status", "song-1", "user-1"]],
+      [[CACHED_QUERIES.playlists, "user", "user-1"]],
+      [[CACHED_QUERIES.playlistById, "playlist-1"]],
+      [[CACHED_QUERIES.playlistSongs, "playlist-1"]],
+      [[CACHED_QUERIES.playlistStatus, "song-1", "user-1"]],
+      [[CACHED_QUERIES.downloadedSongs]],
+      [[CACHED_QUERIES.downloadStatus, "song-1"]],
+      [[CACHED_QUERIES.storageSize]],
+    ])("SQLite由来・検索・sync・DL状態 %j は永続化から除外する", (queryKey) => {
+      expect(shouldDehydrateQuery(createMockQuery(queryKey, "success"))).toBe(
+        false,
+      );
+    });
+  });
+
+  describe("shouldRetryQuery（二重リトライ嵐防止）", () => {
+    it("queryClient のデフォルト retry に shouldRetryQuery が設定されていること", () => {
+      expect(queryClient.getDefaultOptions().queries?.retry).toBe(
+        shouldRetryQuery,
+      );
+    });
+
+    it.each([
+      new Error(`${NETWORK_ERRORS.RETRY_EXHAUSTED} (Network request failed)`),
+      new Error(AUTH_ERRORS.SESSION_REQUIRED),
+      new Error(AUTH_ERRORS.USER_ID_REQUIRED),
+      new Error(AUTH_ERRORS.ADMIN_REQUIRED),
+      new Error(NETWORK_ERRORS.OFFLINE),
+      new Error(PLAYLIST_ERRORS.FORBIDDEN),
+      new Error("JWT expired"),
+      new Error("Unauthorized"),
+      new Error("Forbidden"),
+      new Error("PGRST116: The result contains 0 rows"),
+      new Error("HTTP 401 error"),
+      new Error("Request failed with status 403"),
+      new Error("Error 404"),
+      Object.assign(new Error("Not Found"), { status: 404 }),
+      Object.assign(new Error("Bad Request"), { status: 400 }),
+    ])("非リトライ性エラー (%s) では再リトライしない", (error) => {
+      expect(shouldRetryQuery(0, error)).toBe(false);
+    });
+
+    it.each([
+      new Error("Request timed out after 4040ms"),
+      new Error("Temporary socket error 1403"),
+      new Error("Connection reset on port 5401"),
+    ])(
+      "数値の部分一致（4040 / 1403 / 5401 等）を HTTP 4xx と誤判定せずリトライを許可する (%s)",
+      (error) => {
+        expect(shouldRetryQuery(0, error)).toBe(true);
+      },
+    );
+
+    it("一時的なネットワーク/サーバーエラーは上限回数までリトライを許可する", () => {
+      const networkError = new Error("Network request failed");
+      expect(shouldRetryQuery(0, networkError)).toBe(true);
+      expect(shouldRetryQuery(1, networkError)).toBe(true);
+      expect(shouldRetryQuery(2, networkError)).toBe(false);
     });
   });
 });

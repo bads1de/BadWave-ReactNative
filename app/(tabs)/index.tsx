@@ -5,8 +5,6 @@ import { FlashList } from "@shopify/flash-list";
 import { TrendingUp, Heart, List, Disc } from "lucide-react-native";
 import { useGetLocalSongs } from "@/hooks/data/useGetLocalSongs";
 import { usePlayControls } from "@/hooks/audio/useAudioPlayer";
-import { useAudioStore } from "@/hooks/stores/useAudioStore";
-import { usePlayerStore } from "@/hooks/stores/usePlayerStore";
 import SongItem from "@/components/item/SongItem";
 import { ItemOptionsSheet } from "@/components/item/ItemOptionsMenu";
 import TrendBoard from "@/components/board/TrendBoard";
@@ -33,14 +31,12 @@ import { useContentBottomPadding } from "@/hooks/common/useContentBottomPadding"
 type HomeSectionKey = "hero" | "trending" | "forYou" | "playlists" | "recent";
 
 export default function HomeScreen() {
-  const showPlayer = usePlayerStore((state) => state.showPlayer);
   const colors = useThemeStore((state) => state.colors);
   const bottomPadding = useContentBottomPadding();
 
   // SQLite から楽曲を取得（Local-First）
   const { data: songs = [], isLoading, error } = useGetLocalSongs();
 
-  const currentSong = useAudioStore((state) => state.currentSong);
   const { togglePlayPause } = usePlayControls(songs, "home");
   const {
     selectedSong,
@@ -92,13 +88,6 @@ export default function HomeScreen() {
   );
 
   const keyExtractorRecent = useCallback((item: Song) => item.id, []);
-  const recentListStyle = useMemo(
-    () => ({
-      ...styles.songsContainer,
-      ...(currentSong && !showPlayer ? { paddingBottom: 10 } : {}),
-    }),
-    [currentSong, showPlayer],
-  );
   const homeSections = useMemo<HomeSectionKey[]>(
     () =>
       songs.length > 0
@@ -157,7 +146,7 @@ export default function HomeScreen() {
                     keyExtractor={keyExtractorRecent}
                     horizontal
                     showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={recentListStyle}
+                    contentContainerStyle={styles.songsContainer}
                   />
                 </View>
               </View>
@@ -167,7 +156,6 @@ export default function HomeScreen() {
     },
     [
       keyExtractorRecent,
-      recentListStyle,
       renderRecentSongItem,
       renderSectionTitle,
       songs,

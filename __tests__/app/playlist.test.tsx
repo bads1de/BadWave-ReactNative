@@ -2,15 +2,17 @@ import React from "react";
 import { render, waitFor } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import PlaylistDetailScreen from "@/app/(tabs)/playlist/[playlistId]";
+import { CACHED_QUERIES } from "@/constants";
 
 jest.mock("react-native-reanimated", () => {
   const Reanimated = require("react-native-reanimated/mock");
   return Reanimated;
 });
 // コンポーネントのモック
+const mockListItem = jest.fn((_props: any) => null);
 jest.mock("@/components/item/ListItem", () => ({
   __esModule: true,
-  default: (props: any) => null,
+  default: (props: any) => mockListItem(props),
 }));
 jest.mock("@/components/common/Loading", () => ({
   __esModule: true,
@@ -84,7 +86,13 @@ jest.mock("@shopify/flash-list", () => ({
           ? props.ListHeaderComponent()
           : props.ListHeaderComponent),
       props.data && props.data.length > 0
-        ? props.data.map((item: any) => props.renderItem({ item }))
+        ? props.data.map((item: any, index: number) =>
+            React.createElement(
+              React.Fragment,
+              { key: props.keyExtractor ? props.keyExtractor(item, index) : index },
+              props.renderItem({ item }),
+            ),
+          )
         : props.ListEmptyComponent &&
             (typeof props.ListEmptyComponent === "function"
               ? props.ListEmptyComponent()
@@ -173,6 +181,66 @@ describe("PlaylistDetailScreen", () => {
     expect(getByText("2 tracks")).toBeTruthy();
   });
 
+  it("オーナーログイン時は ListItem に onDelete を渡し Your collection を表示する", () => {
+    const mockSongs = [{ id: "s1", title: "Song 1", author: "Author 1" }];
+    useGetPlaylistSongs.mockReturnValue({ songs: mockSongs, isLoading: false });
+
+    const { getByText } = render(<PlaylistDetailScreen />, { wrapper });
+
+    expect(getByText("Your collection")).toBeTruthy();
+    expect(mockListItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        onDelete: expect.any(Function),
+      }),
+    );
+  });
+
+  it("未ログイン時かつ playlist.user_id が undefined でも isOwner が false となり削除UIを露出しない", () => {
+    useAuth.mockReturnValue({ session: null });
+    useGetLocalPlaylist.mockReturnValue({
+      playlist: {
+        id: "p1",
+        title: "Public Playlist Without Owner",
+        user_id: undefined,
+        created_at: "2024-01-01T00:00:00Z",
+      },
+      isLoading: false,
+    });
+    useGetPlaylistSongs.mockReturnValue({
+      songs: [{ id: "s1", title: "Song 1", author: "Author 1" }],
+      isLoading: false,
+    });
+
+    const { getByText, queryByText } = render(<PlaylistDetailScreen />, {
+      wrapper,
+    });
+
+    expect(getByText("Curated Playlist")).toBeTruthy();
+    expect(queryByText("Your collection")).toBeNull();
+    expect(mockListItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        onDelete: undefined,
+      }),
+    );
+  });
+
+  it("別ユーザーログイン時は onDelete が undefined で Curated Playlist を表示する", () => {
+    useAuth.mockReturnValue({ session: { user: { id: "another-user" } } });
+    useGetPlaylistSongs.mockReturnValue({
+      songs: [{ id: "s1", title: "Song 1", author: "Author 1" }],
+      isLoading: false,
+    });
+
+    const { getByText } = render(<PlaylistDetailScreen />, { wrapper });
+
+    expect(getByText("Curated Playlist")).toBeTruthy();
+    expect(mockListItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        onDelete: undefined,
+      }),
+    );
+  });
+
   it("プレイリストが空の場合、メッセージが表示される", () => {
     useGetPlaylistSongs.mockReturnValue({ songs: [], isLoading: false });
 
@@ -198,7 +266,7 @@ describe("PlaylistDetailScreen", () => {
     expect(UNSAFE_root).toBeTruthy();
   });
 
-  it("ローカルに存在しない公開プレイリストはオンライン時にリモートフォールバックで表示する", async () => {
+  it("ローカルに存在しない公開プレイリストは detail キーでリモートフォールバック取得して表示する", async () => {
     useGetLocalPlaylist.mockReturnValue({
       playlist: null,
       isLoading: false,
@@ -209,7 +277,7 @@ describe("PlaylistDetailScreen", () => {
       isLoading: false,
       error: null,
     });
-    getPublicPlaylistById.mockResolvedValueOnce({
+    const remotePayload = {
       playlist: {
         id: "public-p1",
         user_id: "other-user",
@@ -221,7 +289,8 @@ describe("PlaylistDetailScreen", () => {
         { id: "rs1", title: "Remote 1", author: "Artist 1" },
         { id: "rs2", title: "Remote 2", author: "Artist 2" },
       ],
-    });
+    };
+    getPublicPlaylistById.mockResolvedValueOnce(remotePayload);
     useLocalSearchParams.mockReturnValue({ playlistId: "public-p1" });
 
     const { getByText } = render(<PlaylistDetailScreen />, { wrapper });
@@ -230,5 +299,12 @@ describe("PlaylistDetailScreen", () => {
       expect(getByText("Remote Public Playlist")).toBeTruthy();
     });
     expect(getByText("2 tracks")).toBeTruthy();
+    expect(
+      queryClient.getQueryData([
+        CACHED_QUERIES.getPublicPlaylists,
+        "detail",
+        "public-p1",
+      ]),
+    ).toEqual(remotePayload);
   });
 });

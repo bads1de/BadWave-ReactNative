@@ -329,4 +329,49 @@ describe("usePlayControls", () => {
     expect(res).toBe(false);
     expect(updateCurrentSongAndState).not.toHaveBeenCalled();
   });
+
+  it("togglePlayPause() を引数なしで呼んだとき currentSong の再生・一時停止を切り替える", async () => {
+    const { result } = renderHook(() =>
+      usePlayControls([mockSongA, mockSongB], "home"),
+    );
+
+    // currentSong が null なら何もしない
+    useAudioStore.getState.mockReturnValue({ currentSong: null });
+    let res: boolean | undefined;
+    await act(async () => {
+      res = await result.current.togglePlayPause();
+    });
+    expect(res).toBeUndefined();
+    expect(TrackPlayer.play).not.toHaveBeenCalled();
+    expect(TrackPlayer.pause).not.toHaveBeenCalled();
+
+    // currentSong が存在し停止中なら play()
+    useAudioStore.getState.mockReturnValue({ currentSong: mockSongA });
+    TrackPlayer.isPlaying.mockReturnValue(false);
+    await act(async () => {
+      res = await result.current.togglePlayPause();
+    });
+    expect(res).toBe(true);
+    expect(TrackPlayer.play).toHaveBeenCalledTimes(1);
+
+    // currentSong が存在し再生中なら pause()
+    TrackPlayer.isPlaying.mockReturnValue(true);
+    await act(async () => {
+      res = await result.current.togglePlayPause();
+    });
+    expect(res).toBe(true);
+    expect(TrackPlayer.pause).toHaveBeenCalledTimes(1);
+  });
+
+  it("togglePlayPause は songs に存在しない曲を指定された場合 false を返す", async () => {
+    const unknownSong = { ...mockSongB, id: "unknown-song" };
+    const { result } = renderHook(() => usePlayControls([mockSongA], "home"));
+
+    let res: boolean | undefined;
+    await act(async () => {
+      res = await result.current.togglePlayPause(unknownSong);
+    });
+
+    expect(res).toBe(false);
+  });
 });

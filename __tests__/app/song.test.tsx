@@ -27,9 +27,10 @@ jest.mock("@/components/playlist/AddPlaylist", () => ({
   __esModule: true,
   default: () => null,
 }));
+const mockLyric = jest.fn((_props: any) => null);
 jest.mock("@/components/player/lyric", () => ({
   __esModule: true,
-  default: () => null,
+  default: (props: any) => mockLyric(props),
 }));
 jest.mock("@/hooks/audio/useAudioPlayer", () => ({
   useAudioPlayer: jest.fn(),
@@ -72,14 +73,20 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: jest.fn(),
 }));
 
-const { useAudioPlayer } = require("@/hooks/audio/useAudioPlayer");
+const {
+  useAudioPlayer,
+  useIsPlaying,
+} = require("@/hooks/audio/useAudioPlayer");
+const { useAudioStore } = require("@/hooks/stores/useAudioStore");
 const { useHeaderStore } = require("@/hooks/stores/useHeaderStore");
+const { useGetLocalSongById } = require("@/hooks/data/useGetLocalSongById");
 const { useRouter, useLocalSearchParams } = require("expo-router");
 
 describe("SongDetailScreen", () => {
   let queryClient: QueryClient;
 
   beforeEach(() => {
+    jest.clearAllMocks();
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -87,6 +94,15 @@ describe("SongDetailScreen", () => {
       togglePlayPause: jest.fn(),
       currentSong: null,
       isPlaying: false,
+    });
+    useIsPlaying.mockReturnValue(false);
+    useAudioStore.mockImplementation((selector: any) =>
+      selector({ currentSong: null, repeatMode: 0, shuffle: false }),
+    );
+    useGetLocalSongById.mockReturnValue({
+      data: null,
+      isLoading: false,
+      error: null,
     });
     const mockSetShowHeader = jest.fn();
     useHeaderStore.mockImplementation((selector: any) => {
@@ -104,5 +120,87 @@ describe("SongDetailScreen", () => {
   it("renders without crashing", () => {
     const { UNSAFE_root } = render(<SongDetailScreen />, { wrapper });
     expect(UNSAFE_root).toBeTruthy();
+  });
+
+  it("useAudioStore から currentSong オブジェクト本体ではなく boolean のみ購読する", () => {
+    render(<SongDetailScreen />, { wrapper });
+
+    const selector = useAudioStore.mock.calls[0][0];
+    expect(selector({ currentSong: { id: "test-song-id" } })).toBe(true);
+    expect(selector({ currentSong: { id: "other-song-id" } })).toBe(false);
+    expect(selector({ currentSong: null })).toBe(false);
+  });
+
+  it("songId が undefined かつ currentSong が null でも isCurrentSong が false になる", () => {
+    useLocalSearchParams.mockReturnValue({ songId: undefined });
+
+    render(<SongDetailScreen />, { wrapper });
+
+    const selector = useAudioStore.mock.calls[0][0];
+    expect(selector({ currentSong: null })).toBe(false);
+  });
+
+  it("再生中トラック一致時のみ Lyric に isCurrentTrack=true を渡す", () => {
+    const mockSong = {
+      id: "test-song-id",
+      user_id: "user-1",
+      title: "Test Song",
+      author: "Test Artist",
+      image_path: "https://example.com/img.jpg",
+      song_path: "https://example.com/song.mp3",
+      lyrics: "Line 1\nLine 2",
+      genre: "Pop",
+      count: "10",
+      like_count: "5",
+      created_at: "2024-01-01T00:00:00Z",
+    };
+    useGetLocalSongById.mockReturnValue({
+      data: mockSong,
+      isLoading: false,
+      error: null,
+    });
+    useAudioStore.mockImplementation((selector: any) =>
+      selector({ currentSong: mockSong, repeatMode: 0, shuffle: false }),
+    );
+
+    render(<SongDetailScreen />, { wrapper });
+
+    expect(mockLyric).toHaveBeenCalledWith(
+      expect.objectContaining({ isCurrentTrack: true }),
+    );
+  });
+
+  it("別トラック再生時は Lyric に isCurrentTrack=false を渡す", () => {
+    const mockSong = {
+      id: "test-song-id",
+      user_id: "user-1",
+      title: "Test Song",
+      author: "Test Artist",
+      image_path: "https://example.com/img.jpg",
+      song_path: "https://example.com/song.mp3",
+      lyrics: "Line 1\nLine 2",
+      genre: "Pop",
+      count: "10",
+      like_count: "5",
+      created_at: "2024-01-01T00:00:00Z",
+    };
+    useGetLocalSongById.mockReturnValue({
+      data: mockSong,
+      isLoading: false,
+      error: null,
+    });
+    useAudioStore.mockImplementation((selector: any) =>
+      selector({
+        currentSong: { ...mockSong, id: "other-song-id" },
+        repeatMode: 0,
+        shuffle: false,
+      }),
+    );
+
+    render(<SongDetailScreen />, { wrapper });
+
+    expect(mockLyric).toHaveBeenCalledWith(
+      expect.objectContaining({ isCurrentTrack: false }),
+    );
   });
 });

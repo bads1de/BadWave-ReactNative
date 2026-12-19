@@ -77,11 +77,11 @@ function SongItem({
       .enabled(!isDisabled)
       .onBegin(() => {
         "worklet";
-        scaleAnim.value = withSpring(0.97, SPRING_CONFIG.default);
+        scaleAnim.set(withSpring(0.97, SPRING_CONFIG.default));
       })
       .onFinalize(() => {
         "worklet";
-        scaleAnim.value = withSpring(1, SPRING_CONFIG.bouncy);
+        scaleAnim.set(withSpring(1, SPRING_CONFIG.bouncy));
       })
       .onEnd(() => {
         "worklet";

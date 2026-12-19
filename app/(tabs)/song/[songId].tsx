@@ -56,7 +56,9 @@ export default function SongDetailScreen() {
 
   const { data: song, isLoading, error } = useGetLocalSongById(songId);
   const isPlaying = useIsPlaying();
-  const currentSong = useAudioStore((state) => state.currentSong);
+  const isCurrentSong = useAudioStore(
+    (state) => Boolean(songId) && state.currentSong?.id === songId,
+  );
   const { togglePlayPause } = usePlayControls(song ? [song] : []);
 
   useFocusEffect(
@@ -90,7 +92,7 @@ export default function SongDetailScreen() {
   if (error) return <Error message={error.message} />;
   if (!song) return <Text style={styles.emptyText}>Song not found</Text>;
 
-  const isCurrentPlaying = isPlaying && currentSong?.id === song.id;
+  const isCurrentPlaying = isPlaying && isCurrentSong;
 
   return (
     <View style={styles.container}>
@@ -227,7 +229,7 @@ export default function SongDetailScreen() {
                     songTitle={song.title}
                     artistName={song.author}
                     initialVisibleLines={20}
-                    isCurrentTrack={currentSong?.id === song.id}
+                    isCurrentTrack={isCurrentSong}
                   />
                 ) : (
                   <View style={styles.emptyLyricsBox}>

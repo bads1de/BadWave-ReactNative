@@ -31,17 +31,18 @@ jest.mock("@/hooks/audio/useAudioPlayer", () => ({
   })),
 }));
 
+const mockSearchHistoryState = {
+  history: [] as string[],
+  addQuery: jest.fn(),
+  removeQuery: jest.fn(),
+  clearHistory: jest.fn(),
+  loadHistory: jest.fn(),
+};
+
 jest.mock("@/hooks/stores/useSearchHistoryStore", () => ({
-  useSearchHistoryStore: jest.fn((selector) => {
-    const state = {
-      history: [],
-      addQuery: jest.fn(),
-      removeQuery: jest.fn(),
-      clearHistory: jest.fn(),
-      loadHistory: jest.fn(),
-    };
-    return selector(state);
-  }),
+  useSearchHistoryStore: jest.fn((selector) =>
+    selector(mockSearchHistoryState),
+  ),
 }));
 
 jest.mock("@/hooks/common/useStableCallback", () => ({
@@ -51,26 +52,18 @@ jest.mock("@/hooks/common/useStableCallback", () => ({
 describe("useSearchScreen", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSearchHistoryState.history = [];
   });
 
-  it("should have default state", () => {
+  it("should have default state without unused rawQuery/setRawQuery", () => {
     const { result } = renderHook(() => useSearchScreen());
 
-    expect(result.current.rawQuery).toBe("");
+    expect("rawQuery" in result.current).toBe(false);
+    expect("setRawQuery" in result.current).toBe(false);
     expect(result.current.debouncedQuery).toBe("");
     expect(result.current.searchType).toBe("songs");
     expect(result.current.songs).toEqual([]);
     expect(result.current.playlists).toEqual([]);
-  });
-
-  it("should update rawQuery", () => {
-    const { result } = renderHook(() => useSearchScreen());
-
-    act(() => {
-      result.current.setRawQuery("test query");
-    });
-
-    expect(result.current.rawQuery).toBe("test query");
   });
 
   it("should update debouncedQuery", () => {
@@ -93,11 +86,34 @@ describe("useSearchScreen", () => {
     expect(result.current.searchType).toBe("playlists");
   });
 
-  it("should compute showHistory correctly", () => {
+  it("should compute showHistory correctly based on debouncedQuery and history", () => {
+    mockSearchHistoryState.history = [];
+    const { result, rerender } = renderHook(() => useSearchScreen());
+
+    // debouncedQuery is empty, history is empty
+    expect(result.current.showHistory).toBe(false);
+
+    // debouncedQuery is empty, history exists -> showHistory = true
+    mockSearchHistoryState.history = ["retro"];
+    rerender({});
+    expect(result.current.showHistory).toBe(true);
+
+    // debouncedQuery is non-empty -> showHistory = false
+    act(() => {
+      result.current.setDebouncedQuery("city pop");
+    });
+    expect(result.current.showHistory).toBe(false);
+  });
+
+  it("should update debouncedQuery and controlledValue on handleHistorySelect", () => {
     const { result } = renderHook(() => useSearchScreen());
 
-    // rawQuery is empty, history is empty
-    expect(result.current.showHistory).toBe(false);
+    act(() => {
+      result.current.handleHistorySelect("city pop");
+    });
+
+    expect(result.current.debouncedQuery).toBe("city pop");
+    expect(result.current.controlledValue).toBe("city pop");
   });
 
   it("should compute showEmptyState correctly", () => {

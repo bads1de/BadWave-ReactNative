@@ -6,7 +6,7 @@ import {
   Dimensions,
   TouchableOpacity,
 } from "react-native";
-import { VideoView } from "expo-video";
+import { VideoPlayer, VideoView } from "expo-video";
 import { LinearGradient } from "expo-linear-gradient";
 import { Volume2, VolumeX } from "lucide-react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
@@ -18,6 +18,10 @@ import { useSpotlightStore } from "@/hooks/stores/useSpotlightStore";
 import { COLORS, FONTS } from "@/constants/theme";
 
 const { width, height } = Dimensions.get("window");
+
+function setPlayerMuted(player: VideoPlayer, muted: boolean): void {
+  player.muted = muted;
+}
 
 interface SpotlightItemProps {
   item: Spotlight;
@@ -47,16 +51,14 @@ function SpotlightItem({
     prevIsVisibleRef.current = isVisible;
 
     if (!wasVisible && isVisible) {
-      // eslint-disable-next-line react-hooks/immutability
-      player.muted = false;
+      setPlayerMuted(player, false);
       setIsMuted(false);
     }
   }, [isVisible, player]);
 
   const toggleMute = () => {
     const next = !isMuted;
-    // eslint-disable-next-line react-hooks/immutability
-    player.muted = next;
+    setPlayerMuted(player, next);
     setIsMuted(next);
   };
 

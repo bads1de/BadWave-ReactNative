@@ -1,11 +1,16 @@
-import React from "react";
-import { View, Text, StyleSheet, Animated } from "react-native";
+import React, { useEffect } from "react";
+import { View, Text, StyleSheet } from "react-native";
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { ComponentProps } from "react";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
 import { ANIMATION_DURATION } from "@/constants";
 import { useSync } from "@/providers/SyncProvider";
-import { useEffect, useRef } from "react";
 
 /**
  * ネットワーク状態と同期状態を表示するバー
@@ -14,22 +19,26 @@ import { useEffect, useRef } from "react";
 export function NetworkStatusBar() {
   const { isOnline } = useNetworkStatus();
   const { isSyncing } = useSync();
-  const slideAnimRef = useRef(new Animated.Value(-50));
-
-  useEffect(() => {
-    slideAnimRef.current = new Animated.Value(-50);
-  }, []);
+  const translateY = useSharedValue(-50);
 
   // オフラインまたは同期中の場合にバーを表示
   const shouldShow = !isOnline || isSyncing;
 
   useEffect(() => {
-    Animated.timing(slideAnimRef.current, {
-      toValue: shouldShow ? 0 : -50,
-      duration: ANIMATION_DURATION.normal,
-      useNativeDriver: true,
-    }).start();
-  }, [shouldShow]);
+    translateY.set(
+      withTiming(shouldShow ? 0 : -50, {
+        duration: ANIMATION_DURATION.normal,
+      }),
+    );
+
+    return () => {
+      cancelAnimation(translateY);
+    };
+  }, [shouldShow, translateY]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }],
+  }));
 
   if (!shouldShow) return null;
 
@@ -41,10 +50,7 @@ export function NetworkStatusBar() {
 
   return (
     <Animated.View
-      style={[
-        styles.container,
-        { backgroundColor, transform: [{ translateY: slideAnimRef.current }] },
-      ]}
+      style={[styles.container, { backgroundColor }, animatedStyle]}
     >
       <Ionicons name={icon} size={16} color="#fff" />
       <Text style={styles.text}>{message}</Text>
@@ -81,4 +87,3 @@ const styles = StyleSheet.create({
 });
 
 export default NetworkStatusBar;
-

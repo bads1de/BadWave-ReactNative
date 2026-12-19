@@ -125,4 +125,70 @@ describe("useSyncTrendSongs", () => {
     expect(result.current.syncedCount).toBe(0);
     expect(db.insert).not.toHaveBeenCalled();
   });
+
+  it("should rebuild query builder on retry so order() is not called twice on the same builder", async () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const buildersOrderCallCounts: number[] = [];
+    let attempt = 0;
+
+    supabase.from = jest.fn().mockImplementation(() => {
+      const builderIndex = buildersOrderCallCounts.length;
+      buildersOrderCallCounts.push(0);
+
+      const mockLimit = jest.fn().mockImplementation(() => {
+        attempt += 1;
+        if (attempt === 1) {
+          return Promise.resolve({
+            data: null,
+            error: { message: "Network request failed" },
+          });
+        }
+        return Promise.resolve({
+          data: [{ id: "song-retry-1" }],
+          error: null,
+        });
+      });
+
+      const mockOrder = jest.fn().mockImplementation(() => {
+        buildersOrderCallCounts[builderIndex] += 1;
+        return { limit: mockLimit };
+      });
+
+      const mockGte = jest.fn().mockReturnValue({
+        order: mockOrder,
+      });
+
+      return {
+        select: jest.fn().mockReturnValue({
+          gte: mockGte,
+          order: mockOrder,
+        }),
+      };
+    });
+
+    const mockOnConflictDoUpdate = jest.fn().mockResolvedValue(undefined);
+    db.insert.mockReturnValue({
+      values: jest.fn().mockReturnValue({
+        onConflictDoUpdate: mockOnConflictDoUpdate,
+      }),
+    });
+
+    const { result } = renderHook(() => useSyncTrendSongs("week"), {
+      wrapper: createWrapper(),
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isSyncing).toBe(false);
+    });
+
+    expect(supabase.from).toHaveBeenCalledTimes(2);
+    expect(buildersOrderCallCounts).toEqual([1, 1]);
+    expect(result.current.syncedCount).toBe(1);
+
+    warnSpy.mockRestore();
+  });
 });

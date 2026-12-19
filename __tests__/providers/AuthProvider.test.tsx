@@ -101,5 +101,132 @@ describe("AuthProvider", () => {
       { id: "keep-song" },
     ]);
   });
+
+  it("skips duplicate setSession and user query invalidation on INITIAL_SESSION with same token and user id", async () => {
+    let authChangeHandler: ((event: string, session: any) => void) | undefined;
+    const sessionFromGetSession = {
+      access_token: "token-abc",
+      user: { id: "user-1" },
+    };
+    const sessionFromInitialEvent = {
+      access_token: "token-abc",
+      user: { id: "user-1" },
+    };
+
+    supabase.auth.getSession.mockResolvedValue({
+      data: { session: sessionFromGetSession },
+      error: null,
+    });
+    supabase.auth.onAuthStateChange.mockImplementation((cb: any) => {
+      authChangeHandler = cb;
+      return {
+        data: {
+          subscription: { unsubscribe: jest.fn() },
+        },
+      };
+    });
+
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+    let renderCount = 0;
+
+    const { result } = renderHook(
+      () => {
+        renderCount += 1;
+        return useAuth();
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(result.current.session).toBe(sessionFromGetSession);
+    });
+
+    const renderCountAfterGetSession = renderCount;
+
+    await act(async () => {
+      authChangeHandler?.("INITIAL_SESSION", sessionFromInitialEvent);
+    });
+
+    // 同一トークン・同一ユーザーIDのため参照更新・余剰再レンダリングが抑止される
+    expect(result.current.session).toBe(sessionFromGetSession);
+    expect(renderCount).toBe(renderCountAfterGetSession);
+    // INITIAL_SESSION では user クエリの無条件無効化を行わない
+    expect(invalidateSpy).not.toHaveBeenCalledWith({
+      queryKey: [CACHED_QUERIES.user],
+    });
+  });
+
+  it("updates session and invalidates user/recommendations queries on SIGNED_IN", async () => {
+    let authChangeHandler: ((event: string, session: any) => void) | undefined;
+    supabase.auth.onAuthStateChange.mockImplementation((cb: any) => {
+      authChangeHandler = cb;
+      return {
+        data: {
+          subscription: { unsubscribe: jest.fn() },
+        },
+      };
+    });
+
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+    const newSession = {
+      access_token: "token-new",
+      user: { id: "user-2" },
+    };
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => {
+      expect(authChangeHandler).toBeDefined();
+    });
+
+    await act(async () => {
+      authChangeHandler?.("SIGNED_IN", newSession);
+    });
+
+    expect(result.current.session).toBe(newSession);
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: [CACHED_QUERIES.user],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: [CACHED_QUERIES.getRecommendations],
+    });
+  });
+
+  it("updates session when access_token changes on TOKEN_REFRESHED", async () => {
+    let authChangeHandler: ((event: string, session: any) => void) | undefined;
+    const initialSession = {
+      access_token: "token-old",
+      user: { id: "user-1" },
+    };
+    const refreshedSession = {
+      access_token: "token-refreshed",
+      user: { id: "user-1" },
+    };
+
+    supabase.auth.getSession.mockResolvedValue({
+      data: { session: initialSession },
+      error: null,
+    });
+    supabase.auth.onAuthStateChange.mockImplementation((cb: any) => {
+      authChangeHandler = cb;
+      return {
+        data: {
+          subscription: { unsubscribe: jest.fn() },
+        },
+      };
+    });
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.session).toBe(initialSession);
+    });
+
+    await act(async () => {
+      authChangeHandler?.("TOKEN_REFRESHED", refreshedSession);
+    });
+
+    expect(result.current.session).toBe(refreshedSession);
+  });
 });
 

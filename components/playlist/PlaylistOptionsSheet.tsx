@@ -50,12 +50,13 @@ export function PlaylistOptionsSheet({
     label: string,
     Icon: IconComponent,
     onPress: () => void,
-    color: string = colors.text,
+    color?: string,
     subLabel?: string,
     isDisabled: boolean = false,
   ) => {
-    const isDestructive = color === colors.error;
-    const isSuccess = color === colors.success;
+    const resolvedColor = color ?? colors.text;
+    const isDestructive = resolvedColor === colors.error;
+    const isSuccess = resolvedColor === colors.success;
 
     // アイコンの色: 破壊的アクションは赤、成功/完了は緑、それ以外はテーマのプライマリ（アクセント）
     const iconColor = isDestructive

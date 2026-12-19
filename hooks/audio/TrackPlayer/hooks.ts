@@ -12,6 +12,15 @@ import { useAudioStore } from "@/hooks/stores/useAudioStore";
 
 let queueUpdateGeneration = 0;
 
+function nextQueueUpdateGeneration(): number {
+  queueUpdateGeneration += 1;
+  return queueUpdateGeneration;
+}
+
+function isLatestQueueUpdateGeneration(generation: number): boolean {
+  return generation === queueUpdateGeneration;
+}
+
 /**
  * 現在の曲より後ろのトラックをすべてキューから削除する
  * (v4 の TrackPlayer.removeUpcomingTracks 相当のヘルパー)
@@ -201,12 +210,12 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
             return false;
           }
 
-          const generation = ++queueUpdateGeneration;
+          const generation = nextQueueUpdateGeneration();
 
           // トラックに変換
           const tracks = await convertToTracks(songs);
 
-          if (generation !== queueUpdateGeneration) {
+          if (!isLatestQueueUpdateGeneration(generation)) {
             return false;
           }
 

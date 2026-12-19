@@ -39,6 +39,17 @@ interface AuthProviderProps {
 const AuthContext = createContext<AuthProviderProps | undefined>(undefined);
 
 /**
+ * 2つのセッションが同一ユーザー・同一アクセストークンか判定する
+ */
+function isSameSession(prev: Session | null, next: Session | null): boolean {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  return (
+    prev.access_token === next.access_token && prev.user?.id === next.user?.id
+  );
+}
+
+/**
  * 認証プロバイダーコンポーネント
  * @param {object} props - プロパティ
  * @param {ReactNode} props.children - 子要素
@@ -49,10 +60,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
   useEffect(() => {
+    let isMounted = true;
+
     supabase.auth
       .getSession()
       .then(({ data: { session: currentSession } }) => {
-        setSession(currentSession);
+        if (!isMounted) return;
+        setSession((prev) =>
+          isSameSession(prev, currentSession) ? prev : currentSession,
+        );
       })
       .catch((error) => {
         console.error("Failed to get auth session:", error);
@@ -61,9 +77,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, newSession) => {
-      setSession(newSession);
-      // 認証状態が変更されたら、関連するキャッシュを無効化
-      queryClient.invalidateQueries({ queryKey: [CACHED_QUERIES.user] });
+      setSession((prev) =>
+        isSameSession(prev, newSession) ? prev : newSession,
+      );
+
+      // INITIAL_SESSION は起動時の二重フェッチを防ぐため無効化をスキップし、
+      // SIGNED_OUT は後段の removeQueries で削除するため除外する
+      if (event !== "INITIAL_SESSION" && event !== "SIGNED_OUT") {
+        queryClient.invalidateQueries({ queryKey: [CACHED_QUERIES.user] });
+      }
 
       // ログイン時にはレコメンデーションのキャッシュも無効化
       if (event === "SIGNED_IN") {
@@ -77,7 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void clearUserLocalData().catch((cleanupError) => {
           console.warn(
             "Failed to clear local user data on SIGNED_OUT:",
-            cleanupError
+            cleanupError,
           );
         });
         for (const key of USER_QUERY_KEYS) {
@@ -85,7 +107,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
     });
-    return () => subscription.unsubscribe();
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
   }, [queryClient]);
 
   const value = useMemo(() => ({ session, setSession }), [session, setSession]);

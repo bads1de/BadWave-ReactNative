@@ -17,10 +17,11 @@ export function useContentBottomPadding(): number {
   const isMiniPlayerVisible = usePlayerStore(
     (state) => state.isMiniPlayerVisible,
   );
-  const currentSong = useAudioStore((state) => state.currentSong);
+  const hasCurrentSong = useAudioStore((state) => state.currentSong !== null);
 
   // PlayerContainer と同じ条件でミニプレイヤーの表示を判定する。
-  const miniPlayerVisible = !!currentSong && !showPlayer && isMiniPlayerVisible;
+  const miniPlayerVisible =
+    hasCurrentSong && !showPlayer && isMiniPlayerVisible;
 
   return (
     LAYOUT.tabBarHeight +

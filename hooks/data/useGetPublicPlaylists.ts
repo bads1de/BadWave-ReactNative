@@ -9,7 +9,7 @@ import getPublicPlaylists from "@/actions/playlist/getPublicPlaylists";
  */
 export function useGetPublicPlaylists(limit: number = 10) {
   return useQuery({
-    queryKey: [CACHED_QUERIES.getPublicPlaylists],
+    queryKey: [CACHED_QUERIES.getPublicPlaylists, "list", limit],
     queryFn: () => getPublicPlaylists(limit),
     staleTime: 1000 * 60 * 5, // 5分
     refetchOnWindowFocus: false,

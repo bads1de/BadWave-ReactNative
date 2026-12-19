@@ -563,6 +563,46 @@ describe("TrackPlayer hooks", () => {
         expect(TrackPlayer.setMediaItems).toHaveBeenCalledTimes(1);
         expect(TrackPlayer.setMediaItems).toHaveBeenCalledWith(mockTracks, 1);
       });
+
+      it("3連続のキュー更新が順不同で解決しても最新世代のみ適用される", async () => {
+        let resolve1!: (tracks: MediaItem[]) => void;
+        let resolve2!: (tracks: MediaItem[]) => void;
+        let resolve3!: (tracks: MediaItem[]) => void;
+
+        mockedUtils.convertToTracks
+          .mockImplementationOnce(
+            () => new Promise<MediaItem[]>((resolve) => { resolve1 = resolve; }),
+          )
+          .mockImplementationOnce(
+            () => new Promise<MediaItem[]>((resolve) => { resolve2 = resolve; }),
+          )
+          .mockImplementationOnce(
+            () => new Promise<MediaItem[]>((resolve) => { resolve3 = resolve; }),
+          );
+
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        let p1!: Promise<boolean | undefined>;
+        let p2!: Promise<boolean | undefined>;
+        let p3!: Promise<boolean | undefined>;
+        act(() => {
+          p1 = result.current.updateQueueWithContext([mockSongs[0]], mockContext, 0);
+          p2 = result.current.updateQueueWithContext([mockSongs[1]], mockContext, 0);
+          p3 = result.current.updateQueueWithContext(mockSongs, mockContext, 2);
+        });
+
+        await act(async () => {
+          resolve3(mockTracks);
+          expect(await p3).toBe(true);
+          resolve1([mockTracks[0]]);
+          expect(await p1).toBe(false);
+          resolve2([mockTracks[1]]);
+          expect(await p2).toBe(false);
+        });
+
+        expect(TrackPlayer.setMediaItems).toHaveBeenCalledTimes(1);
+        expect(TrackPlayer.setMediaItems).toHaveBeenCalledWith(mockTracks, 2);
+      });
     });
 
     describe("addToQueue", () => {

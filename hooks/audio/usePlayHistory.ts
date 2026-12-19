@@ -11,6 +11,7 @@ import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
 const usePlayHistory = () => {
   const { data: user } = useUser();
   const { isOnline } = useNetworkStatus();
+  const userId = user?.id;
 
   /**
    * 曲の再生を記録する関数
@@ -19,11 +20,11 @@ const usePlayHistory = () => {
   const recordPlay = useCallback(
     async (songId: string) => {
       // オフライン時またはユーザー/曲IDがない場合はスキップ
-      if (!isOnline || !user?.id || !songId) return;
+      if (!isOnline || !userId || !songId) return;
 
-      await recordPlayAction(songId, user.id);
+      await recordPlayAction(songId, userId);
     },
-    [isOnline, user?.id],
+    [isOnline, userId],
   );
 
   return useMemo(() => ({ recordPlay }), [recordPlay]);

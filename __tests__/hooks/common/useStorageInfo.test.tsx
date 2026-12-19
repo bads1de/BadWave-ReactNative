@@ -3,10 +3,18 @@ import { renderHook, act, waitFor } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useStorageInfo } from "@/hooks/common/useStorageInfo";
 import { getOfflineStorageService } from "@/hooks/audio/TrackPlayer/utils";
+import { mmkvPersister } from "@/lib/storage/mmkv-persister";
+import { CACHED_QUERIES } from "@/constants";
 
 // モックの設定
 jest.mock("@/hooks/audio/TrackPlayer/utils", () => ({
   getOfflineStorageService: jest.fn(),
+}));
+
+jest.mock("@/lib/storage/mmkv-persister", () => ({
+  mmkvPersister: {
+    removeClient: jest.fn(),
+  },
 }));
 
 describe("useStorageInfo", () => {
@@ -110,14 +118,26 @@ describe("useStorageInfo", () => {
       expect(result.current.isLoading).toBe(false);
     });
 
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+
     await expect(
       act(async () => {
         await result.current.deleteAllDownloads();
       }),
     ).rejects.toThrow("Disk error");
+
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: [CACHED_QUERIES.downloadedSongs],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: [CACHED_QUERIES.storageSize],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: [CACHED_QUERIES.downloadStatus],
+    });
   });
 
-  it("should clear query cache when clearQueryCache is called", async () => {
+  it("should clear query cache and persisted MMKV cache when clearQueryCache is called", async () => {
     mockOfflineStorageService.getDownloadedSongsSize.mockResolvedValue(0);
     mockOfflineStorageService.getDownloadedSongs.mockResolvedValue([]);
 
@@ -134,6 +154,7 @@ describe("useStorageInfo", () => {
     });
 
     expect(clearSpy).toHaveBeenCalled();
+    expect(mmkvPersister.removeClient).toHaveBeenCalledTimes(1);
   });
 
   it("should handle errors gracefully", async () => {
