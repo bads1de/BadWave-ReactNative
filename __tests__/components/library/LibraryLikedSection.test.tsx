@@ -1,10 +1,17 @@
 import React from "react";
-import { render } from "@testing-library/react-native";
+import { render, act } from "@testing-library/react-native";
 import { LibraryLikedSection } from "@/components/library/LibraryLikedSection";
+
+let capturedFlashListProps: any = null;
+const mockSongItemProps: any[] = [];
+const mockSongMount = jest.fn();
+const mockSongUnmount = jest.fn();
+const mockSongRender = jest.fn();
 
 jest.mock("@shopify/flash-list", () => ({
   FlashList: ({ data, renderItem, ...props }: any) => {
-    const { View, Text } = require("react-native");
+    capturedFlashListProps = { data, renderItem, ...props };
+    const { View } = require("react-native");
     return (
       <View testID="flash-list">
         {data?.map((item: any, index: number) => (
@@ -27,14 +34,23 @@ jest.mock("lucide-react-native", () => ({
 }));
 
 jest.mock("@/components/item/SongItem", () => {
+  const React = require("react");
   const { View, Text } = require("react-native");
   return {
     __esModule: true,
-    default: ({ song }: any) => (
-      <View testID="song-item">
-        <Text>{song.title}</Text>
-      </View>
-    ),
+    default: (props: any) => {
+      mockSongItemProps.push(props);
+      mockSongRender(props.song.id);
+      React.useEffect(() => {
+        mockSongMount(props.song.id);
+        return () => mockSongUnmount(props.song.id);
+      }, [props.song.id]);
+      return (
+        <View testID="song-item">
+          <Text>{props.song.title}</Text>
+        </View>
+      );
+    },
   };
 });
 
@@ -89,6 +105,14 @@ describe("LibraryLikedSection", () => {
     { id: "2", title: "Song 2", author: "Artist 2" },
   ] as any;
 
+  beforeEach(() => {
+    capturedFlashListProps = null;
+    mockSongItemProps.length = 0;
+    mockSongMount.mockClear();
+    mockSongUnmount.mockClear();
+    mockSongRender.mockClear();
+  });
+
   it("should render empty state when no songs", () => {
     const { getByTestId, getByText } = render(
       <LibraryLikedSection
@@ -126,5 +150,43 @@ describe("LibraryLikedSection", () => {
     );
 
     expect(getByText("2 Tracks")).toBeTruthy();
+  });
+
+  it("スクロール開始/停止で強制再マウント・再レンダーを起こすハンドラや pauseTitleAnimation を持たない", () => {
+    jest.useFakeTimers();
+    try {
+      render(
+        <LibraryLikedSection
+          songs={mockSongs}
+          isOnline={true}
+          onOpenSongOptions={jest.fn()}
+        />
+      );
+
+      expect(capturedFlashListProps.onScrollBeginDrag).toBeUndefined();
+      expect(capturedFlashListProps.onMomentumScrollBegin).toBeUndefined();
+      expect(capturedFlashListProps.onScrollEndDrag).toBeUndefined();
+      expect(capturedFlashListProps.onMomentumScrollEnd).toBeUndefined();
+
+      for (const props of mockSongItemProps) {
+        expect(props.pauseTitleAnimation).toBeUndefined();
+      }
+
+      const initialRenderItem = capturedFlashListProps.renderItem;
+      const initialRenderCount = mockSongRender.mock.calls.length;
+
+      act(() => {
+        capturedFlashListProps.onScrollBeginDrag?.();
+        capturedFlashListProps.onScrollEndDrag?.();
+        jest.advanceTimersByTime(500);
+      });
+
+      expect(capturedFlashListProps.renderItem).toBe(initialRenderItem);
+      expect(mockSongRender).toHaveBeenCalledTimes(initialRenderCount);
+      expect(mockSongMount).toHaveBeenCalledTimes(mockSongs.length);
+      expect(mockSongUnmount).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

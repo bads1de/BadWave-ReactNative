@@ -60,11 +60,15 @@ describe("AccountScreen", () => {
         avatar_url: "https://example.com/avatar.png",
       },
     });
-    (useThemeStore as any).mockReturnValue({
+    const themeState = {
       colors: THEMES.violet.colors,
-      currentTheme: "violet",
+      currentTheme: "violet" as const,
       setTheme: mockSetTheme,
-    });
+    };
+    (useThemeStore as unknown as jest.Mock).mockImplementation(
+      (selector?: (state: typeof themeState) => unknown) =>
+        selector ? selector(themeState) : themeState,
+    );
     (useGetPlaylists as jest.Mock).mockReturnValue({ playlists: [] });
     (useGetLikedSongs as jest.Mock).mockReturnValue({ likedSongs: [] });
     (useSync as jest.Mock).mockReturnValue({
@@ -224,6 +228,82 @@ describe("AccountScreen", () => {
         AUTH_ERRORS.SIGNOUT_FAILED,
       );
       expect(mockReplace).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("アバター表示と画像最適化", () => {
+    it("avatar_url あり時は expo-image に cachePolicy='memory-disk' と recyclingKey を設定する", () => {
+      const { getByTestId, queryByTestId } = render(<AccountScreen />);
+
+      const avatarImage = getByTestId("account-avatar-image");
+      expect(avatarImage.props.source).toEqual({
+        uri: "https://example.com/avatar.png",
+      });
+      expect(avatarImage.props.cachePolicy).toBe("memory-disk");
+      expect(avatarImage.props.recyclingKey).toBe(
+        "https://example.com/avatar.png",
+      );
+      expect(queryByTestId("account-avatar-placeholder")).toBeNull();
+    });
+
+    it("avatar_url 未設定時は via.placeholder.com をリクエストせずローカルのイニシャル View を表示する", () => {
+      (useUser as jest.Mock).mockReturnValue({
+        data: {
+          id: "test-user",
+          full_name: "Test User",
+          avatar_url: undefined,
+        },
+      });
+
+      const { getByTestId, getByText, queryByTestId, toJSON } = render(
+        <AccountScreen />,
+      );
+
+      expect(queryByTestId("account-avatar-image")).toBeNull();
+      expect(queryByTestId("expo-image")).toBeNull();
+      expect(JSON.stringify(toJSON())).not.toContain("via.placeholder.com");
+
+      expect(getByTestId("account-avatar-placeholder")).toBeTruthy();
+      expect(getByText("T")).toBeTruthy();
+    });
+
+    it("avatar_url が空白文字のみの場合も外部リクエストせずローカルイニシャル View を表示する", () => {
+      (useUser as jest.Mock).mockReturnValue({
+        data: {
+          id: "test-user",
+          full_name: "alice",
+          avatar_url: "   ",
+        },
+      });
+
+      const { getByTestId, getByText, queryByTestId, toJSON } = render(
+        <AccountScreen />,
+      );
+
+      expect(queryByTestId("account-avatar-image")).toBeNull();
+      expect(queryByTestId("expo-image")).toBeNull();
+      expect(JSON.stringify(toJSON())).not.toContain("via.placeholder.com");
+
+      expect(getByTestId("account-avatar-placeholder")).toBeTruthy();
+      expect(getByText("A")).toBeTruthy();
+    });
+
+    it("ユーザー未設定（ゲスト）時も via.placeholder.com を使わずローカルアイコン View を表示する", () => {
+      (useUser as jest.Mock).mockReturnValue({
+        data: null,
+      });
+
+      const { getByTestId, getByText, queryByTestId, toJSON } = render(
+        <AccountScreen />,
+      );
+
+      expect(queryByTestId("account-avatar-image")).toBeNull();
+      expect(queryByTestId("expo-image")).toBeNull();
+      expect(JSON.stringify(toJSON())).not.toContain("via.placeholder.com");
+
+      expect(getByTestId("account-avatar-placeholder")).toBeTruthy();
+      expect(getByTestId("account-avatar-fallback-icon")).toBeTruthy();
+      expect(getByText("Guest User")).toBeTruthy();
     });
   });
 });

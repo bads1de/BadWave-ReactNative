@@ -2,7 +2,18 @@ import React from "react";
 import { render } from "@testing-library/react-native";
 import HeroBoard from "@/components/board/HeroBoard";
 
-jest.mock("expo-image", () => ({ ImageBackground: "ImageBackground" }));
+jest.mock("expo-image", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  return {
+    ImageBackground: ({ children, ...props }: any) =>
+      React.createElement(
+        View,
+        { testID: "hero-image-background", ...props },
+        children,
+      ),
+  };
+});
 jest.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
 jest.mock("expo-router", () => ({ useRouter: jest.fn() }));
 jest.mock("expo-haptics", () => ({
@@ -90,5 +101,23 @@ describe("HeroBoard", () => {
     const { getByText, getAllByText } = render(<HeroBoard />);
     expect(getByText("Electro House")).toBeTruthy();
     expect(getAllByText("DISCOVER").length).toBeGreaterThan(0);
+  });
+
+  it("各ジャンルカードの expo-image に recyclingKey・cachePolicy='memory-disk'、先頭カードに priority='high' を設定する", () => {
+    const { getAllByTestId } = render(<HeroBoard />);
+    const images = getAllByTestId("hero-image-background");
+
+    expect(images).toHaveLength(3);
+    expect(images[0].props.recyclingKey).toBe("Retro Wave");
+    expect(images[0].props.cachePolicy).toBe("memory-disk");
+    expect(images[0].props.priority).toBe("high");
+
+    expect(images[1].props.recyclingKey).toBe("Electro House");
+    expect(images[1].props.cachePolicy).toBe("memory-disk");
+    expect(images[1].props.priority).toBe("normal");
+
+    expect(images[2].props.recyclingKey).toBe("Nu Disco");
+    expect(images[2].props.cachePolicy).toBe("memory-disk");
+    expect(images[2].props.priority).toBe("normal");
   });
 });

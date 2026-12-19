@@ -21,13 +21,27 @@ jest.mock("lucide-react-native", () => ({
   ListMusic: () => null,
 }));
 
+const mockPlaylistItem = jest.fn();
+
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({
+    width: 400,
+    height: 800,
+  }),
+}));
+
 jest.mock("@/components/item/PlaylistItem", () => ({
   __esModule: true,
-  default: ({ playlist, onPress }: any) => {
+  default: (props: any) => {
+    mockPlaylistItem(props);
     const { TouchableOpacity, Text } = require("react-native");
     return (
-      <TouchableOpacity onPress={() => onPress(playlist)} testID="playlist-item">
-        <Text>{playlist.title}</Text>
+      <TouchableOpacity
+        onPress={() => props.onPress(props.playlist)}
+        testID="playlist-item"
+      >
+        <Text>{props.playlist.title}</Text>
       </TouchableOpacity>
     );
   },
@@ -57,6 +71,10 @@ describe("LibraryPlaylistsSection", () => {
     { id: "2", title: "Playlist 2", user_id: "user1" },
   ] as any;
 
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
   it("should render empty state when no playlists", () => {
     const { getByTestId, getByText } = render(
       <LibraryPlaylistsSection playlists={[]} onPlaylistPress={jest.fn()} />
@@ -77,5 +95,31 @@ describe("LibraryPlaylistsSection", () => {
     expect(getByTestId("flash-list")).toBeTruthy();
     expect(getByText("Playlist 1")).toBeTruthy();
     expect(getByText("Playlist 2")).toBeTruthy();
+  });
+
+  it("親側で算出したカード幅 width を各 PlaylistItem へ渡す", () => {
+    render(
+      <LibraryPlaylistsSection
+        playlists={mockPlaylists}
+        onPlaylistPress={jest.fn()}
+      />,
+    );
+
+    const expectedWidth = (400 - 64) / 2;
+    expect(mockPlaylistItem).toHaveBeenCalledTimes(2);
+    expect(mockPlaylistItem).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        playlist: mockPlaylists[0],
+        width: expectedWidth,
+      }),
+    );
+    expect(mockPlaylistItem).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        playlist: mockPlaylists[1],
+        width: expectedWidth,
+      }),
+    );
   });
 });

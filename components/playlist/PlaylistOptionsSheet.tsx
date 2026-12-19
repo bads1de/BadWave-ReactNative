@@ -128,6 +128,10 @@ export function PlaylistOptionsSheet({
               source={{ uri: songs[0].image_path }}
               style={styles.headerImage}
               contentFit="cover"
+              cachePolicy="memory-disk"
+              recyclingKey={
+                songs[0].id ? String(songs[0].id) : songs[0].image_path
+              }
             />
           ) : (
             <View

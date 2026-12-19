@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useMemo } from "react";
-import { View, StyleSheet } from "react-native";
+import { View, StyleSheet, useWindowDimensions } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { ListMusic } from "lucide-react-native";
 import PlaylistItem from "@/components/item/PlaylistItem";
@@ -17,14 +17,20 @@ function LibraryPlaylistsSectionInner({
   playlists,
   onPlaylistPress,
 }: LibraryPlaylistsSectionProps) {
+  const { width: windowWidth } = useWindowDimensions();
+  const playlistItemWidth = (windowWidth - 64) / 2;
   const bottomPadding = useContentBottomPadding();
   const keyExtractor = useCallback((item: Playlist) => item.id, []);
 
   const renderPlaylistItem = useCallback(
     ({ item }: { item: Playlist }) => (
-      <PlaylistItem playlist={item} onPress={onPlaylistPress} />
+      <PlaylistItem
+        playlist={item}
+        onPress={onPlaylistPress}
+        width={playlistItemWidth}
+      />
     ),
-    [onPlaylistPress],
+    [onPlaylistPress, playlistItemWidth],
   );
 
   const listContentStyle = useMemo(

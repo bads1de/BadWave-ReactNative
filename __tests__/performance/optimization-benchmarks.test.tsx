@@ -21,7 +21,7 @@ jest.mock("@animatereactnative/marquee", () => ({
 }));
 
 const { Marquee } = require("@animatereactnative/marquee");
-const mockMarqueeTextRenderCount = jest.fn();
+const mockSongItemRenderCount = jest.fn();
 
 const STABLE_STYLE = { marginBottom: 4 };
 const STABLE_KEY: readonly unknown[] = ["local", "test"];
@@ -195,15 +195,11 @@ describe("パフォーマンス計測 (ベンチマーク)", () => {
 
   describe("4. SongItem: memo が機能しているかのレンダー回数検証", () => {
     jest.mock("expo-router", () => ({
-      useRouter: jest.fn(() => ({ push: jest.fn() })),
+      useRouter: jest.fn(() => {
+        mockSongItemRenderCount();
+        return { push: jest.fn() };
+      }),
     }));
-    jest.mock("@/components/common/MarqueeText", () => {
-      const MarqueeTextMock = () => {
-        mockMarqueeTextRenderCount();
-        return null;
-      };
-      return MarqueeTextMock;
-    });
     jest.mock("@/components/item/ItemOptionsMenu", () => ({
       __esModule: true,
       default: "ItemOptionsMenu",
@@ -227,29 +223,30 @@ describe("パフォーマンス計測 (ベンチマーク)", () => {
       const SongItem = require("@/components/item/SongItem").default;
       const stableOnClick = jest.fn();
 
-      mockMarqueeTextRenderCount.mockClear();
+      mockSongItemRenderCount.mockClear();
       const { rerender } = render(
         <SongItem song={mockSong} onClick={stableOnClick} isOnline={true} />
       );
-      const afterInitial = mockMarqueeTextRenderCount.mock.calls.length;
+      const afterInitial = mockSongItemRenderCount.mock.calls.length;
 
       for (let i = 0; i < 10; i++) {
         rerender(
           <SongItem song={mockSong} onClick={stableOnClick} isOnline={true} />
         );
       }
-      const afterSameProps = mockMarqueeTextRenderCount.mock.calls.length;
+      const afterSameProps = mockSongItemRenderCount.mock.calls.length;
 
       for (let i = 0; i < 10; i++) {
         rerender(
           <SongItem song={mockSong} onClick={jest.fn()} isOnline={true} />
         );
       }
-      const afterNewCallback = mockMarqueeTextRenderCount.mock.calls.length;
+      const afterNewCallback = mockSongItemRenderCount.mock.calls.length;
 
       console.log(
         `[BENCH] SongItem: 初回レンダー=${afterInitial}回 / 同一props再レンダー後=${afterSameProps}回 (memoスキップ) / 新コールバック再レンダー後=${afterNewCallback}回 (memo無効)`
       );
+      expect(afterInitial).toBe(1);
       expect(afterSameProps).toBe(afterInitial);
       expect(afterNewCallback).toBeGreaterThan(afterSameProps);
     });

@@ -1,4 +1,4 @@
-import React, { memo, useRef, useEffect, useState, useMemo, useCallback } from "react";
+import React, { memo, useCallback } from "react";
 import {
   View,
   Text,
@@ -11,46 +11,43 @@ import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
-  withTiming,
 } from "react-native-reanimated";
 import { Playlist } from "@/types";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
-import { ANIMATION_DURATION, SPRING_CONFIG } from "@/constants";
+import { SPRING_CONFIG } from "@/constants";
 import { FONTS } from "@/constants/theme";
+
+const PLAYLIST_HORIZONTAL_PADDING = 64;
+const PLAYLIST_ASPECT_RATIO = 1.4;
 
 interface PlaylistItemProps {
   playlist: Playlist;
   onPress: (playlist: Playlist) => void;
+  /** 親側で事前算出したカード幅。指定時はセル毎の useWindowDimensions 購読を省略する */
+  width?: number;
   testID?: string;
 }
 
-function PlaylistItem({ playlist, onPress, testID }: PlaylistItemProps) {
-  const { width } = useWindowDimensions();
+interface PlaylistItemContentProps {
+  playlist: Playlist;
+  onPress: (playlist: Playlist) => void;
+  width: number;
+  testID?: string;
+}
+
+function PlaylistItemContent({
+  playlist,
+  onPress,
+  width,
+  testID,
+}: PlaylistItemContentProps) {
   const colors = useThemeStore((state) => state.colors);
-  const [isImageLoaded, setIsImageLoaded] = useState(false);
+  const itemHeight = width * PLAYLIST_ASPECT_RATIO;
 
-  // カラム数2で計算 (余白を広めに)
-  const itemSize = useMemo(() => {
-    const itemWidth = (width - 64) / 2;
-    const itemHeight = itemWidth * 1.4;
-    return { width: itemWidth, height: itemHeight };
-  }, [width]);
-
-  // Animations
   const scale = useSharedValue(1);
-  const opacity = useSharedValue(0);
-  const isFirstRender = useRef(true);
-
-  useEffect(() => {
-    if (isImageLoaded && isFirstRender.current) {
-      opacity.set(withTiming(1, { duration: ANIMATION_DURATION.slow }));
-      isFirstRender.current = false;
-    }
-  }, [isImageLoaded, opacity]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
-    opacity: opacity.value,
   }));
 
   const handlePress = useCallback(() => {
@@ -66,14 +63,12 @@ function PlaylistItem({ playlist, onPress, testID }: PlaylistItemProps) {
   };
 
   return (
-    <Animated.View
-      style={[styles.wrapper, animatedStyle, { width: itemSize.width }]}
-    >
+    <Animated.View style={[styles.wrapper, animatedStyle, { width }]}>
       <TouchableOpacity
         style={[
           styles.container,
           {
-            height: itemSize.height,
+            height: itemHeight,
             backgroundColor: colors.card,
             borderColor: colors.border,
           },
@@ -90,7 +85,6 @@ function PlaylistItem({ playlist, onPress, testID }: PlaylistItemProps) {
             style={styles.image}
             contentFit="cover"
             cachePolicy="memory-disk"
-            onLoad={() => setIsImageLoaded(true)}
             transition={300}
             recyclingKey={String(playlist.id)} // リスト再利用時に前アイテムの画像が残らないようにする
           />
@@ -112,6 +106,45 @@ function PlaylistItem({ playlist, onPress, testID }: PlaylistItemProps) {
         </View>
       </TouchableOpacity>
     </Animated.View>
+  );
+}
+
+function PlaylistItemWithWindowWidth({
+  playlist,
+  onPress,
+  testID,
+}: Omit<PlaylistItemProps, "width">) {
+  const { width: windowWidth } = useWindowDimensions();
+  const itemWidth = (windowWidth - PLAYLIST_HORIZONTAL_PADDING) / 2;
+
+  return (
+    <PlaylistItemContent
+      playlist={playlist}
+      onPress={onPress}
+      width={itemWidth}
+      testID={testID}
+    />
+  );
+}
+
+function PlaylistItem({ playlist, onPress, width, testID }: PlaylistItemProps) {
+  if (width !== undefined) {
+    return (
+      <PlaylistItemContent
+        playlist={playlist}
+        onPress={onPress}
+        width={width}
+        testID={testID}
+      />
+    );
+  }
+
+  return (
+    <PlaylistItemWithWindowWidth
+      playlist={playlist}
+      onPress={onPress}
+      testID={testID}
+    />
   );
 }
 
@@ -161,6 +194,7 @@ export default memo(PlaylistItem, (prevProps, nextProps) => {
     prevProps.playlist.title === nextProps.playlist.title &&
     prevProps.playlist.image_path === nextProps.playlist.image_path &&
     prevProps.onPress === nextProps.onPress &&
+    prevProps.width === nextProps.width &&
     prevProps.testID === nextProps.testID
   );
 });

@@ -142,6 +142,8 @@ const GenreCard = memo(function GenreCard({
               style={[styles.backgroundImage, styles.cardImageBorder]}
               contentFit="cover"
               cachePolicy="memory-disk"
+              recyclingKey={genre}
+              priority={index === 0 ? "high" : "normal"}
               transition={250}
             />
           </View>

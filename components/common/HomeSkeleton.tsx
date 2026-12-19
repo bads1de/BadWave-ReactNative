@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { View, StyleSheet, ScrollView } from "react-native";
-import SkeletonBox from "@/components/common/SkeletonBox";
+import SkeletonBox, { SkeletonGroup } from "@/components/common/SkeletonBox";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 import { useContentBottomPadding } from "@/hooks/common/useContentBottomPadding";
 
@@ -18,24 +18,29 @@ function HomeSkeleton() {
   const bottomPadding = useContentBottomPadding();
 
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
-      scrollEnabled={false}
-      testID="home-skeleton"
-    >
-      {/* Hero セクション */}
-      <SkeletonBox height={220} borderRadius={20} style={styles.hero} />
+    <SkeletonGroup>
+      <ScrollView
+        style={[styles.container, { backgroundColor: colors.background }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: bottomPadding },
+        ]}
+        scrollEnabled={false}
+        testID="home-skeleton"
+      >
+        {/* Hero セクション */}
+        <SkeletonBox height={220} borderRadius={20} style={styles.hero} />
 
-      {/* Trending section */}
-      <SectionSkeleton />
+        {/* Trending section */}
+        <SectionSkeleton />
 
-      {/* For You section */}
-      <SectionSkeleton />
+        {/* For You section */}
+        <SectionSkeleton />
 
-      {/* Collections section */}
-      <SectionSkeleton cardHeight={80} horizontal={false} count={3} />
-    </ScrollView>
+        {/* Collections section */}
+        <SectionSkeleton cardHeight={80} horizontal={false} count={3} />
+      </ScrollView>
+    </SkeletonGroup>
   );
 }
 

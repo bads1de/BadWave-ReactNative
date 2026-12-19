@@ -20,7 +20,6 @@ jest.mock("expo-router", () => ({
 jest.mock("expo-image", () => ({ Image: "Image" }));
 jest.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
 jest.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
-jest.mock("@/components/common/MarqueeText", () => "MarqueeText");
 jest.mock("@/components/item/ItemOptionsMenu", () => ({
   __esModule: true,
   default: "ItemOptionsMenu",
@@ -46,14 +45,18 @@ describe("SongItem Component", () => {
   });
 
   it("基本情報が表示される", () => {
-    const { getByText } = render(
+    const { getByText, queryByTestId } = render(
       <SongItem song={mockSong} onClick={jest.fn()} isOnline={true} />,
     );
 
+    const titleElement = getByText("Test Song");
+    expect(titleElement).toBeTruthy();
+    expect(titleElement.props.numberOfLines).toBe(1);
+    expect(titleElement.props.ellipsizeMode).toBe("tail");
+    expect(queryByTestId("marquee-text-container")).toBeNull();
     expect(getByText("Test Author")).toBeTruthy();
     expect(getByText("100")).toBeTruthy();
     expect(getByText("50")).toBeTruthy();
-    // title は MarqueeText なので queryByText("Test Song") はモックに依存
   });
 
   it("オンライン時: 押下で onClick が呼ばれる", () => {

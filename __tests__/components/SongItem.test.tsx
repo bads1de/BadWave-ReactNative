@@ -1,4 +1,5 @@
 import React from "react";
+import { StyleSheet } from "react-native";
 import { render, fireEvent } from "@testing-library/react-native";
 import {
   fireGestureHandler,
@@ -7,6 +8,7 @@ import {
 
 // インポート
 import SongItem from "@/components/item/SongItem";
+import { FONTS } from "@/constants/theme";
 import { useRouter } from "expo-router";
 
 // SongItem のタップは GestureDetector(Gesture.Tap) で処理されるため、
@@ -47,14 +49,6 @@ jest.mock("@/components/item/ItemOptionsMenu", () => {
     ItemOptionsButton: MockMenuButton,
     ItemOptionsSheet: () => null,
   };
-});
-
-jest.mock("@/components/common/MarqueeText", () => {
-  const MockMarqueeText = (props: any) => {
-    const { Text } = require("react-native");
-    return <Text>{props.text}</Text>;
-  };
-  return MockMarqueeText;
 });
 
 describe("SongItem", () => {
@@ -142,6 +136,29 @@ describe("SongItem", () => {
 
     // コンポーネントが正しくレンダリングされていることを確認
     expect(getByText("テスト曲")).toBeTruthy();
+  });
+
+  it("長いタイトルでも MarqueeText を使わず numberOfLines={1}・ellipsizeMode='tail' の標準 Text で表示される", () => {
+    const longTitle = "とても長いテスト曲タイトルで省略表示されるべき曲名";
+    const { getByText, queryByTestId } = render(
+      <SongItem
+        song={{ ...mockSong, title: longTitle }}
+        onClick={jest.fn()}
+        isOnline={true}
+      />
+    );
+
+    expect(queryByTestId("marquee-text-container")).toBeNull();
+    const titleElement = getByText(longTitle);
+    expect(titleElement.props.numberOfLines).toBe(1);
+    expect(titleElement.props.ellipsizeMode).toBe("tail");
+    expect(StyleSheet.flatten(titleElement.props.style)).toMatchObject({
+      color: "#fff",
+      fontSize: 15,
+      fontFamily: FONTS.body,
+      fontWeight: "bold",
+      marginBottom: 2,
+    });
   });
 });
 

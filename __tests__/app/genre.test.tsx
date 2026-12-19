@@ -1,5 +1,5 @@
 import React from "react";
-import { render } from "@testing-library/react-native";
+import { render, waitFor, act } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import GenreSongsScreen from "@/app/(tabs)/genre/[genre]";
 
@@ -7,9 +7,35 @@ jest.mock("react-native-reanimated", () => {
   const Reanimated = require("react-native-reanimated/mock");
   return Reanimated;
 });
+jest.mock("@shopify/flash-list", () => ({
+  FlashList: (props: any) => {
+    const React = require("react");
+    const { View } = require("react-native");
+    return React.createElement(
+      View,
+      { testID: "genre-flash-list" },
+      props.ListHeaderComponent,
+      props.data?.map((item: any, index: number) =>
+        React.createElement(
+          React.Fragment,
+          { key: props.keyExtractor ? props.keyExtractor(item, index) : index },
+          props.renderItem({ item, index }),
+        ),
+      ),
+    );
+  },
+}));
+const mockListItem = jest.fn((_props: any) => null);
 jest.mock("@/components/item/ListItem", () => ({
   __esModule: true,
+  default: (props: any) => mockListItem(props),
+}));
+const mockItemOptionsSheet = jest.fn((_props: any) => null);
+jest.mock("@/components/item/ItemOptionsMenu", () => ({
+  __esModule: true,
   default: () => null,
+  ItemOptionsButton: () => null,
+  ItemOptionsSheet: (props: any) => mockItemOptionsSheet(props),
 }));
 jest.mock("@/components/common/Loading", () => ({
   __esModule: true,
@@ -47,13 +73,20 @@ jest.mock("@/hooks/data/useGetSongsByGenre", () => ({
 const { useAudioPlayer } = require("@/hooks/audio/useAudioPlayer");
 const { useHeaderStore } = require("@/hooks/stores/useHeaderStore");
 const { useRouter, useLocalSearchParams } = require("expo-router");
+const { useGetSongsByGenre } = require("@/hooks/data/useGetSongsByGenre");
 
 describe("GenreSongsScreen", () => {
   let queryClient: QueryClient;
 
   beforeEach(() => {
+    jest.clearAllMocks();
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
+    });
+    useGetSongsByGenre.mockReturnValue({
+      data: [],
+      isLoading: false,
+      error: null,
     });
     useAudioPlayer.mockReturnValue({
       togglePlayPause: jest.fn(),
@@ -78,5 +111,47 @@ describe("GenreSongsScreen", () => {
   it("renders without crashing", () => {
     const { UNSAFE_root } = render(<GenreSongsScreen />, { wrapper });
     expect(UNSAFE_root).toBeTruthy();
+  });
+
+  it("ListItem に onOpenMenu を渡し、画面にホイストした ItemOptionsSheet でメニューを開ける", async () => {
+    const mockSong = {
+      id: "g1",
+      user_id: "u1",
+      title: "Retro Track",
+      author: "Synth Artist",
+      song_path: "path",
+      image_path: "img",
+      created_at: "2024-01-01",
+    };
+    useGetSongsByGenre.mockReturnValue({
+      data: [mockSong],
+      isLoading: false,
+      error: null,
+    });
+
+    render(<GenreSongsScreen />, { wrapper });
+
+    expect(mockListItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        song: mockSong,
+        onOpenMenu: expect.any(Function),
+      }),
+    );
+
+    const listItemProps =
+      mockListItem.mock.calls[mockListItem.mock.calls.length - 1][0];
+    act(() => {
+      listItemProps.onOpenMenu(mockSong);
+    });
+
+    await waitFor(() => {
+      expect(mockItemOptionsSheet).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          song: mockSong,
+          visible: true,
+          onClose: expect.any(Function),
+        }),
+      );
+    });
   });
 });

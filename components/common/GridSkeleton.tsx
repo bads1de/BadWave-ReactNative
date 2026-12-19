@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { View, StyleSheet, Dimensions } from "react-native";
-import SkeletonBox from "@/components/common/SkeletonBox";
+import SkeletonBox, { SkeletonGroup } from "@/components/common/SkeletonBox";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -36,47 +36,49 @@ function GridSkeleton({
   const resolvedCardHeight = cardHeight ?? cardWidth;
 
   return (
-    <View
-      testID="grid-skeleton"
-      style={[styles.container, { paddingHorizontal }]}
-    >
-      {showHeader && (
-        <View
-          testID="grid-skeleton-header"
-          style={[styles.header, { marginBottom: gap * 2 }]}
-        >
-          <SkeletonBox width="30%" height={12} borderRadius={6} />
-          <SkeletonBox width="55%" height={28} borderRadius={8} />
-        </View>
-      )}
-
-      <View style={[styles.grid, { gap }]}>
-        {Array.from({ length: count }).map((_, i) => (
+    <SkeletonGroup>
+      <View
+        testID="grid-skeleton"
+        style={[styles.container, { paddingHorizontal }]}
+      >
+        {showHeader && (
           <View
-            key={i}
-            testID={`grid-skeleton-card-${i}`}
-            style={[
-              styles.card,
-              {
-                width: cardWidth,
-                height: resolvedCardHeight,
-                borderRadius: 14,
-              },
-            ]}
+            testID="grid-skeleton-header"
+            style={[styles.header, { marginBottom: gap * 2 }]}
           >
-            <SkeletonBox
-              width="100%"
-              height={resolvedCardHeight * 0.68}
-              borderRadius={10}
-            />
-            <View style={[styles.cardInfo, { gap: gap * 0.5 }]}>
-              <SkeletonBox width="80%" height={13} borderRadius={5} />
-              <SkeletonBox width="50%" height={10} borderRadius={5} />
-            </View>
+            <SkeletonBox width="30%" height={12} borderRadius={6} />
+            <SkeletonBox width="55%" height={28} borderRadius={8} />
           </View>
-        ))}
+        )}
+
+        <View style={[styles.grid, { gap }]}>
+          {Array.from({ length: count }).map((_, i) => (
+            <View
+              key={i}
+              testID={`grid-skeleton-card-${i}`}
+              style={[
+                styles.card,
+                {
+                  width: cardWidth,
+                  height: resolvedCardHeight,
+                  borderRadius: 14,
+                },
+              ]}
+            >
+              <SkeletonBox
+                width="100%"
+                height={resolvedCardHeight * 0.68}
+                borderRadius={10}
+              />
+              <View style={[styles.cardInfo, { gap: gap * 0.5 }]}>
+                <SkeletonBox width="80%" height={13} borderRadius={5} />
+                <SkeletonBox width="50%" height={10} borderRadius={5} />
+              </View>
+            </View>
+          ))}
+        </View>
       </View>
-    </View>
+    </SkeletonGroup>
   );
 }
 

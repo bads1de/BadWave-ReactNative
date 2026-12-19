@@ -202,29 +202,35 @@ export default function PlaylistOptionsMenu({
       />
 
       {/* 一括ダウンロードモーダル */}
-      <BulkDownloadModal
-        visible={showBulkModal}
-        onClose={() => setShowBulkModal(false)}
-        mode={bulkMode}
-        progress={bulkProgress}
-        error={bulkError}
-        onCancel={cancelBulk}
-        isDownloading={isDownloading}
-      />
+      {showBulkModal && (
+        <BulkDownloadModal
+          visible={showBulkModal}
+          onClose={() => setShowBulkModal(false)}
+          mode={bulkMode}
+          progress={bulkProgress}
+          error={bulkError}
+          onCancel={cancelBulk}
+          isDownloading={isDownloading}
+        />
+      )}
 
       {/* 名称変更モーダル */}
-      <RenamePlaylistModal
-        visible={showRenameModal}
-        currentTitle={currentTitle}
-        onClose={() => setShowRenameModal(false)}
-        onSave={handleRename}
-      />
+      {showRenameModal && (
+        <RenamePlaylistModal
+          visible={showRenameModal}
+          currentTitle={currentTitle}
+          onClose={() => setShowRenameModal(false)}
+          onSave={handleRename}
+        />
+      )}
 
-      <CustomAlertDialog
-        visible={showDeleteDialog}
-        onConfirm={handleDeleteConfirm}
-        onCancel={() => setShowDeleteDialog(false)}
-      />
+      {showDeleteDialog && (
+        <CustomAlertDialog
+          visible={showDeleteDialog}
+          onConfirm={handleDeleteConfirm}
+          onCancel={() => setShowDeleteDialog(false)}
+        />
+      )}
     </>
   );
 }

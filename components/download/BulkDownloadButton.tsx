@@ -185,15 +185,17 @@ export function BulkDownloadButton({
         </View>
       </TouchableOpacity>
 
-      <BulkDownloadModal
-        visible={modalVisible}
-        progress={progress}
-        isDownloading={isDownloading}
-        mode={modalMode}
-        onCancel={handleCancel}
-        onClose={handleClose}
-        error={error}
-      />
+      {modalVisible && (
+        <BulkDownloadModal
+          visible={modalVisible}
+          progress={progress}
+          isDownloading={isDownloading}
+          mode={modalMode}
+          onCancel={handleCancel}
+          onClose={handleClose}
+          error={error}
+        />
+      )}
     </>
   );
 }

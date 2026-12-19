@@ -1,5 +1,5 @@
 import React from "react";
-import { render, fireEvent } from "@testing-library/react-native";
+import { render, fireEvent, act } from "@testing-library/react-native";
 import { BulkDownloadButton } from "@/components/download/BulkDownloadButton";
 import { useBulkDownload } from "@/hooks/downloads/useBulkDownload";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
@@ -33,8 +33,12 @@ jest.mock("expo-blur", () => ({
 }));
 
 // mock modal
+const mockBulkDownloadModal = jest.fn();
 jest.mock("@/components/download/BulkDownloadModal", () => ({
-  BulkDownloadModal: () => null,
+  BulkDownloadModal: (props: any) => {
+    mockBulkDownloadModal(props);
+    return null;
+  },
 }));
 
 describe("BulkDownloadButton", () => {
@@ -123,5 +127,77 @@ describe("BulkDownloadButton", () => {
     fireEvent.press(getByText(/Download All/));
 
     expect(spyAlert).toHaveBeenCalledWith("オフライン", expect.any(String));
+  });
+
+  it("初期状態では BulkDownloadModal をマウントせず、開始時のみ遅延マウントし、閉じるとアンマウントする", () => {
+    const cancel = jest.fn();
+    (useBulkDownload as jest.Mock).mockReturnValue({
+      status: "none",
+      downloadedCount: 0,
+      totalCount: 1,
+      isDownloading: false,
+      progress: { current: 0, total: 1 },
+      error: null,
+      startDownload: jest.fn(),
+      startDelete: jest.fn(),
+      cancel,
+    });
+
+    const { getByText } = render(<BulkDownloadButton songs={mockSongs} />);
+    expect(mockBulkDownloadModal).not.toHaveBeenCalled();
+
+    fireEvent.press(getByText(/Download All/));
+    expect(mockBulkDownloadModal).toHaveBeenCalledTimes(1);
+    expect(mockBulkDownloadModal).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        visible: true,
+        mode: "download",
+      }),
+    );
+
+    const lastProps = mockBulkDownloadModal.mock.calls[0][0];
+    mockBulkDownloadModal.mockClear();
+
+    // モーダルを閉じるとアンマウントされるため再描画されない
+    act(() => {
+      lastProps.onClose();
+    });
+    expect(mockBulkDownloadModal).not.toHaveBeenCalled();
+  });
+
+  it("削除確認で削除を選択したときのみ BulkDownloadModal を mode='delete' でマウントする", () => {
+    const startDelete = jest.fn();
+    const spyAlert = jest.spyOn(Alert, "alert");
+    (useBulkDownload as jest.Mock).mockReturnValue({
+      status: "all",
+      downloadedCount: 1,
+      totalCount: 1,
+      isDownloading: false,
+      progress: { current: 1, total: 1 },
+      error: null,
+      startDownload: jest.fn(),
+      startDelete,
+      cancel: jest.fn(),
+    });
+
+    const { getByText } = render(<BulkDownloadButton songs={mockSongs} />);
+    expect(mockBulkDownloadModal).not.toHaveBeenCalled();
+
+    fireEvent.press(getByText("Delete All Downloads"));
+    expect(mockBulkDownloadModal).not.toHaveBeenCalled();
+
+    const alertButtons = spyAlert.mock.calls[0][2];
+    const deleteButton = alertButtons?.find((btn) => btn.text === "削除");
+    act(() => {
+      deleteButton?.onPress?.();
+    });
+
+    expect(startDelete).toHaveBeenCalledTimes(1);
+    expect(mockBulkDownloadModal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        visible: true,
+        mode: "delete",
+      }),
+    );
   });
 });

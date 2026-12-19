@@ -1,4 +1,5 @@
 import React from "react";
+import { Modal } from "react-native";
 import { render, fireEvent, waitFor } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import PlaylistOptionsMenu from "@/components/playlist/PlaylistOptionsMenu";
@@ -57,13 +58,16 @@ jest.mock("@/hooks/common/useNetworkStatus", () => ({
 }));
 
 // useBulkDownloadのモック
+const mockStartDownload = jest.fn();
+const mockStartDelete = jest.fn();
+const mockCancelBulk = jest.fn();
 jest.mock("@/hooks/downloads/useBulkDownload", () => ({
   useBulkDownload: jest.fn(() => ({
     status: "none",
-    progress: 0,
-    startDownload: jest.fn(),
-    startDelete: jest.fn(),
-    cancel: jest.fn(),
+    progress: { current: 0, total: 1 },
+    startDownload: mockStartDownload,
+    startDelete: mockStartDelete,
+    cancel: mockCancelBulk,
     error: null,
     downloadedCount: 0,
     isDownloading: false,
@@ -76,12 +80,15 @@ jest.mock("@/hooks/mutations/useMutatePlaylist", () => ({
 }));
 
 // CustomAlertDialogのモック
+const mockCustomAlertDialog = jest.fn();
 jest.mock("@/components/common/CustomAlertDialog", () => {
   const React = require("react");
   return {
     __esModule: true,
-    default: ({ visible, onConfirm, onCancel }: any) =>
-      visible
+    default: (props: any) => {
+      mockCustomAlertDialog(props);
+      const { visible, onConfirm, onCancel } = props;
+      return visible
         ? React.createElement(
             require("react-native").View,
             { testID: "alert-dialog" },
@@ -110,11 +117,11 @@ jest.mock("@/components/common/CustomAlertDialog", () => {
               ),
             ],
           )
-        : null,
+        : null;
+    },
   };
 });
 
-const Toast = require("react-native-toast-message").default;
 const mockTogglePublicMutate = jest.fn();
 const mockDeleteMutate = jest.fn();
 const mockRenameMutate = jest.fn();
@@ -168,8 +175,8 @@ describe("PlaylistOptionsMenu", () => {
       expect(menuButton).toBeTruthy();
     });
 
-    it("初期状態ではオプションモーダルは非表示", () => {
-      const { queryByTestId } = render(
+    it("初期状態ではオプションモーダルおよび副次モーダルが一切マウントされない", () => {
+      const { queryByTestId, UNSAFE_queryAllByType } = render(
         <PlaylistOptionsMenu
           playlistId="playlist1"
           userId="user1"
@@ -180,12 +187,16 @@ describe("PlaylistOptionsMenu", () => {
       );
 
       expect(queryByTestId("options-modal")).toBeFalsy();
+      expect(queryByTestId("rename-modal")).toBeFalsy();
+      expect(queryByTestId("alert-dialog")).toBeFalsy();
+      expect(UNSAFE_queryAllByType(Modal)).toHaveLength(0);
+      expect(mockCustomAlertDialog).not.toHaveBeenCalled();
     });
   });
 
   describe("オプションモーダルの表示/非表示", () => {
-    it("メニューボタンをタップするとオプションモーダルが表示される", () => {
-      const { getByTestId } = render(
+    it("メニューボタンをタップするとオプションモーダルのみがマウントされる", () => {
+      const { getByTestId, UNSAFE_queryAllByType } = render(
         <PlaylistOptionsMenu
           playlistId="playlist1"
           userId="user1"
@@ -197,6 +208,8 @@ describe("PlaylistOptionsMenu", () => {
 
       fireEvent.press(getByTestId("menu-button"));
       expect(getByTestId("options-modal")).toBeTruthy();
+      expect(UNSAFE_queryAllByType(Modal)).toHaveLength(1);
+      expect(mockCustomAlertDialog).not.toHaveBeenCalled();
     });
 
     it("オーナーの場合、すべてのメニュー項目が表示される", () => {
@@ -286,8 +299,8 @@ describe("PlaylistOptionsMenu", () => {
   });
 
   describe("削除機能", () => {
-    it("削除ボタンをクリックすると警告ダイアログが表示される", () => {
-      const { getByTestId, getByText } = render(
+    it("削除ボタンをクリックすると警告ダイアログが遅延マウントされ、キャンセルでアンマウントされる", () => {
+      const { getByTestId, getByText, queryByTestId } = render(
         <PlaylistOptionsMenu
           playlistId="playlist1"
           userId="user1"
@@ -301,6 +314,9 @@ describe("PlaylistOptionsMenu", () => {
       fireEvent.press(getByText("Delete Playlist"));
 
       expect(getByTestId("alert-dialog")).toBeTruthy();
+
+      fireEvent.press(getByTestId("cancel-button"));
+      expect(queryByTestId("alert-dialog")).toBeNull();
     });
 
     it("削除成功時にライブラリへ戻る", async () => {
@@ -332,6 +348,43 @@ describe("PlaylistOptionsMenu", () => {
       mutationOptions.onSuccess();
 
       expect(mockPush).toHaveBeenCalledWith({ pathname: "/library" });
+    });
+  });
+
+  describe("一括ダウンロードモーダル遅延マウント", () => {
+    it("Download All をタップしたときのみ BulkDownloadModal がマウントされる", () => {
+      const mockSongs = [
+        {
+          id: "song1",
+          title: "Song 1",
+          author: "Artist 1",
+          image_path: "https://example.com/1.jpg",
+          song_path: "https://example.com/1.mp3",
+          user_id: "user1",
+          count: "0",
+          like_count: "0",
+          created_at: "2024-01-01",
+        },
+      ];
+
+      const { getByTestId, getByText, queryByText } = render(
+        <PlaylistOptionsMenu
+          playlistId="playlist1"
+          userId="user1"
+          currentTitle="Test Playlist"
+          isPublic={false}
+          songs={mockSongs}
+        />,
+        { wrapper },
+      );
+
+      expect(queryByText("ダウンロード中...")).toBeNull();
+
+      fireEvent.press(getByTestId("menu-button"));
+      fireEvent.press(getByText("Download All"));
+
+      expect(mockStartDownload).toHaveBeenCalledTimes(1);
+      expect(getByText("ダウンロード中...")).toBeTruthy();
     });
   });
 });

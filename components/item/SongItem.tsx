@@ -20,7 +20,6 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import Song from "@/types";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 import { useRouter } from "expo-router";
-import MarqueeText from "@/components/common/MarqueeText";
 import ItemOptionsMenu, {
   ItemOptionsButton,
 } from "@/components/item/ItemOptionsMenu";
@@ -34,8 +33,6 @@ interface SongItemProps {
   dynamicSize?: boolean;
   /** 親コンポーネントでまとめて取得した isOnline 値 */
   isOnline: boolean;
-  /** 一覧スクロール中など、タイトル marquee を一時停止したい場合に指定します */
-  pauseTitleAnimation?: boolean;
   onOpenMenu?: (song: Song) => void;
 }
 
@@ -44,7 +41,6 @@ function SongItem({
   onClick,
   dynamicSize = false,
   isOnline,
-  pauseTitleAnimation = false,
   onOpenMenu,
 }: SongItemProps) {
   const router = useRouter();
@@ -152,15 +148,13 @@ function SongItem({
               activeOpacity={0.8}
               testID="song-title-button"
             >
-              <MarqueeText
-                text={song.title}
+              <Text
                 style={styles.title}
-                speed={0.5}
-                withGesture={false}
-                fontFamily={FONTS.body}
-                fontSize={15}
-                animate={!pauseTitleAnimation}
-              />
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {song.title}
+              </Text>
               <Text
                 style={[styles.author, { color: colors.subText }]}
                 numberOfLines={1}
@@ -212,7 +206,6 @@ export default memo(SongItem, (prevProps, nextProps) => {
     prevProps.dynamicSize === nextProps.dynamicSize &&
     prevProps.onClick === nextProps.onClick &&
     prevProps.isOnline === nextProps.isOnline &&
-    prevProps.pauseTitleAnimation === nextProps.pauseTitleAnimation &&
     prevProps.onOpenMenu === nextProps.onOpenMenu
   );
 });
@@ -254,6 +247,10 @@ const styles = StyleSheet.create({
     right: 12,
   },
   title: {
+    color: "#fff",
+    fontSize: 15,
+    fontFamily: FONTS.body,
+    fontWeight: "bold",
     marginBottom: 2,
   },
   author: {

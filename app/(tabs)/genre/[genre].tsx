@@ -9,6 +9,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { CloudOff, Music2 } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import ListItem from "@/components/item/ListItem";
+import { ItemOptionsSheet } from "@/components/item/ItemOptionsMenu";
 import Loading from "@/components/common/Loading";
 import Error from "@/components/common/Error";
 import { usePlayControls } from "@/hooks/audio/useAudioPlayer";
@@ -21,6 +22,7 @@ import Animated, { FadeInDown, FadeInUp } from "react-native-reanimated";
 import BackButton from "@/components/common/BackButton";
 import { useStableCallback } from "@/hooks/common/useStableCallback";
 import { useContentBottomPadding } from "@/hooks/common/useContentBottomPadding";
+import { useSongOptionsMenu } from "@/hooks/common/useSongOptionsMenu";
 import { useGetSongsByGenre } from "@/hooks/data/useGetSongsByGenre";
 
 export default function GenreSongsScreen() {
@@ -29,6 +31,12 @@ export default function GenreSongsScreen() {
   const setShowHeader = useHeaderStore((state) => state.setShowHeader);
   const { isOnline } = useNetworkStatus();
   const bottomPadding = useContentBottomPadding();
+  const {
+    selectedSong,
+    isSongOptionsVisible,
+    openSongOptions,
+    closeSongOptions,
+  } = useSongOptionsMenu();
 
   const {
     data: genreSongs = [],
@@ -55,9 +63,13 @@ export default function GenreSongsScreen() {
 
   const renderItem = useCallback(
     ({ item }: { item: Song }) => (
-      <ListItem song={item} onPress={handleSongPress} />
+      <ListItem
+        song={item}
+        onPress={handleSongPress}
+        onOpenMenu={openSongOptions}
+      />
     ),
-    [handleSongPress],
+    [handleSongPress, openSongOptions],
   );
 
   const keyExtractor = useCallback((item: Song) => item.id, []);
@@ -130,6 +142,12 @@ export default function GenreSongsScreen() {
           />
         </View>
       </SafeAreaView>
+
+      <ItemOptionsSheet
+        song={selectedSong}
+        visible={isSongOptionsVisible}
+        onClose={closeSongOptions}
+      />
     </View>
   );
 }

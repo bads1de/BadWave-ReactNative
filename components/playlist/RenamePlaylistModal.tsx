@@ -19,9 +19,73 @@ interface RenamePlaylistModalProps {
   onSave: (title: string) => void;
 }
 
+interface RenamePlaylistFormProps {
+  initialTitle: string;
+  onClose: () => void;
+  onSave: (title: string) => void;
+}
+
+function RenamePlaylistForm({
+  initialTitle,
+  onClose,
+  onSave,
+}: RenamePlaylistFormProps) {
+  const colors = useThemeStore((state) => state.colors);
+  const [newTitle, setNewTitle] = useState(initialTitle);
+
+  return (
+    <View style={styles.renameOverlay} testID="rename-modal">
+      <View
+        style={[
+          styles.renameCard,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+        testID="rename-card"
+      >
+        <View style={styles.renameHeader}>
+          <Text style={[styles.renameTitle, { color: colors.text }]}>
+            Rename
+          </Text>
+          <TouchableOpacity onPress={onClose}>
+            <X size={20} color={colors.subText} />
+          </TouchableOpacity>
+        </View>
+
+        <TextInput
+          style={[
+            styles.input,
+            {
+              color: colors.text,
+              backgroundColor: colors.background,
+              borderColor: colors.border,
+            },
+          ]}
+          value={newTitle}
+          onChangeText={setNewTitle}
+          placeholder="Enter new title"
+          placeholderTextColor={colors.subText}
+          autoFocus
+          selectionColor={colors.primary}
+        />
+
+        <TouchableOpacity
+          style={[styles.saveBtn, { backgroundColor: colors.primary }]}
+          onPress={() => onSave(newTitle)}
+        >
+          <Text style={[styles.saveBtnText, { color: colors.primaryDark }]}>
+            Update Name
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
 /**
  * プレイリスト名変更モーダル。
  * PlaylistOptionsMenu から切り出した副次モーダル。
+ * visible 時のみフォームをマウントし、currentTitle を key にすることで
+ * 親ヘッダー非再マウント環境でも常に最新のタイトルで初期化する。
  */
 export function RenamePlaylistModal({
   visible,
@@ -29,55 +93,20 @@ export function RenamePlaylistModal({
   onClose,
   onSave,
 }: RenamePlaylistModalProps) {
-  const colors = useThemeStore((state) => state.colors);
-  const [newTitle, setNewTitle] = useState(currentTitle || "");
+  if (!visible) {
+    return null;
+  }
+
+  const initialTitle = currentTitle ?? "";
 
   return (
     <Modal visible={visible} transparent animationType="fade">
-      <View style={styles.renameOverlay} testID="rename-modal">
-        <View
-          style={[
-            styles.renameCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-          testID="rename-card"
-        >
-          <View style={styles.renameHeader}>
-            <Text style={[styles.renameTitle, { color: colors.text }]}>
-              Rename
-            </Text>
-            <TouchableOpacity onPress={onClose}>
-              <X size={20} color={colors.subText} />
-            </TouchableOpacity>
-          </View>
-
-          <TextInput
-            style={[
-              styles.input,
-              {
-                color: colors.text,
-                backgroundColor: colors.background,
-                borderColor: colors.border,
-              },
-            ]}
-            value={newTitle}
-            onChangeText={setNewTitle}
-            placeholder="Enter new title"
-            placeholderTextColor={colors.subText}
-            autoFocus
-            selectionColor={colors.primary}
-          />
-
-          <TouchableOpacity
-            style={[styles.saveBtn, { backgroundColor: colors.primary }]}
-            onPress={() => onSave(newTitle)}
-          >
-            <Text style={[styles.saveBtnText, { color: colors.primaryDark }]}>
-              Update Name
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </View>
+      <RenamePlaylistForm
+        key={initialTitle}
+        initialTitle={initialTitle}
+        onClose={onClose}
+        onSave={onSave}
+      />
     </Modal>
   );
 }

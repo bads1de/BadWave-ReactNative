@@ -2,7 +2,7 @@ import React from "react";
 import { render, fireEvent } from "@testing-library/react-native";
 import { withSpring, withTiming } from "react-native-reanimated";
 import PlaylistItem from "@/components/item/PlaylistItem";
-import { ANIMATION_DURATION, SPRING_CONFIG } from "@/constants";
+import { SPRING_CONFIG } from "@/constants";
 
 // モックの設定
 jest.mock("expo-image", () => {
@@ -19,12 +19,13 @@ jest.mock("expo-linear-gradient", () => ({
 }));
 
 // useWindowDimensions のモック
+const mockUseWindowDimensions = jest.fn(() => ({
+  width: 400,
+  height: 800,
+}));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
-  default: () => ({
-    width: 400,
-    height: 800,
-  }),
+  default: () => mockUseWindowDimensions(),
 }));
 
 describe("PlaylistItem", () => {
@@ -83,20 +84,21 @@ describe("PlaylistItem", () => {
     expect(withSpring).toHaveBeenCalledWith(1, SPRING_CONFIG.bouncy);
   });
 
-  it("画像読み込み完了時にフェードインアニメーションが発火する", () => {
+  it("二重フェードを廃止し、expo-image ネイティブ transition のみで描画する（onLoad 不要・opacity=0 不可視バグなし）", () => {
     const mockOnPress = jest.fn();
     const { getByTestId } = render(
       <PlaylistItem playlist={mockPlaylist} onPress={mockOnPress} />,
     );
 
-    fireEvent(getByTestId("playlist-image"), "load");
-
-    expect(withTiming).toHaveBeenCalledWith(1, {
-      duration: ANIMATION_DURATION.slow,
-    });
+    const image = getByTestId("playlist-image");
+    expect(image.props.transition).toBeGreaterThan(0);
+    expect(image.props.cachePolicy).toBe("memory-disk");
+    expect(image.props.recyclingKey).toBe(String(mockPlaylist.id));
+    expect(image.props.onLoad).toBeUndefined();
+    expect(withTiming).not.toHaveBeenCalled();
   });
 
-  it("プレイリストのサイズが動的に計算される", () => {
+  it("width props 未指定時は後方互換フォールバックとして useWindowDimensions から幅と高さを算出する", () => {
     const mockOnPress = jest.fn();
     const { getByTestId } = render(
       <PlaylistItem
@@ -106,21 +108,74 @@ describe("PlaylistItem", () => {
       />,
     );
 
-    // コンポーネントが正しくレンダリングされていることを確認
-    expect(getByTestId("playlist-item")).toBeTruthy();
+    expect(mockUseWindowDimensions).toHaveBeenCalled();
+    const expectedWidth = (400 - 64) / 2;
+    const touchable = getByTestId("playlist-item");
+    expect(touchable.props.style).toEqual(
+      expect.objectContaining({ height: expectedWidth * 1.4 }),
+    );
   });
 
-  it("画像パスがない場合でも正しく表示される", () => {
+  it("width props 指定時は useWindowDimensions を呼ばず指定幅と比率 1.4 の高さを使用する", () => {
+    const mockOnPress = jest.fn();
+    const { getByTestId } = render(
+      <PlaylistItem
+        playlist={mockPlaylist}
+        onPress={mockOnPress}
+        width={180}
+        testID="playlist-item"
+      />,
+    );
+
+    expect(mockUseWindowDimensions).not.toHaveBeenCalled();
+    const touchable = getByTestId("playlist-item");
+    expect(touchable.props.style).toEqual(
+      expect.objectContaining({ height: 180 * 1.4 }),
+    );
+  });
+
+  it("width props が変更されると memo を通過して新しい高さへ更新される", () => {
+    const mockOnPress = jest.fn();
+    const { rerender, getByTestId } = render(
+      <PlaylistItem
+        playlist={mockPlaylist}
+        onPress={mockOnPress}
+        width={150}
+        testID="playlist-item"
+      />,
+    );
+
+    expect(getByTestId("playlist-item").props.style).toEqual(
+      expect.objectContaining({ height: 150 * 1.4 }),
+    );
+
+    rerender(
+      <PlaylistItem
+        playlist={mockPlaylist}
+        onPress={mockOnPress}
+        width={200}
+        testID="playlist-item"
+      />,
+    );
+
+    expect(getByTestId("playlist-item").props.style).toEqual(
+      expect.objectContaining({ height: 200 * 1.4 }),
+    );
+  });
+
+  it("画像パスがない場合でも onLoad 待ちで不可視にならずタイトルが表示される", () => {
     const mockOnPress = jest.fn();
     const playlistWithoutImage = {
       ...mockPlaylist,
       image_path: undefined,
     };
 
-    const { getByText } = render(
+    const { getByText, getByTestId } = render(
       <PlaylistItem playlist={playlistWithoutImage} onPress={mockOnPress} />,
     );
 
     expect(getByText("テストプレイリスト")).toBeTruthy();
+    expect(getByTestId("playlist-image").props.onLoad).toBeUndefined();
+    expect(withTiming).not.toHaveBeenCalled();
   });
 });

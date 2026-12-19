@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { View, StyleSheet, Dimensions } from "react-native";
-import SkeletonBox from "@/components/common/SkeletonBox";
+import SkeletonBox, { SkeletonGroup } from "@/components/common/SkeletonBox";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -26,61 +26,63 @@ function PlaylistDetailSkeleton({
   const colors = useThemeStore((state) => state.colors);
 
   return (
-    <View
-      testID="playlist-detail-skeleton"
-      style={[styles.container, { backgroundColor: colors.background }]}
-    >
-      {/* ヒーロー画像エリア */}
-      <SkeletonBox
-        testID="playlist-detail-skeleton-hero"
-        width="100%"
-        height={heroHeight}
-        borderRadius={0}
-      />
-
-      {/* 情報カード */}
+    <SkeletonGroup>
       <View
-        testID="playlist-detail-skeleton-info"
-        style={[styles.infoCard, { backgroundColor: colors.card + "D9" }]}
+        testID="playlist-detail-skeleton"
+        style={[styles.container, { backgroundColor: colors.background }]}
       >
-        {/* タイトル行 */}
-        <View style={styles.titleRow}>
-          <SkeletonBox width="60%" height={28} borderRadius={8} />
-          <SkeletonBox width={64} height={26} borderRadius={12} />
-        </View>
+        {/* ヒーロー画像エリア */}
+        <SkeletonBox
+          testID="playlist-detail-skeleton-hero"
+          width="100%"
+          height={heroHeight}
+          borderRadius={0}
+        />
 
-        {/* メタ情報 */}
-        <View style={styles.metaRow}>
-          <SkeletonBox width={80} height={14} borderRadius={6} />
-          <SkeletonBox width={4} height={4} borderRadius={2} />
-          <SkeletonBox width={100} height={14} borderRadius={6} />
-        </View>
-
-        {/* アクションボタン */}
-        <View style={styles.actionRow}>
-          <SkeletonBox width={120} height={44} borderRadius={16} />
-          <SkeletonBox width={44} height={44} borderRadius={12} />
-        </View>
-      </View>
-
-      {/* 曲リスト */}
-      <View style={styles.songList}>
-        {Array.from({ length: songCount }).map((_, i) => (
-          <View
-            key={i}
-            testID={`playlist-detail-skeleton-item-${i}`}
-            style={styles.songItem}
-          >
-            <SkeletonBox width={56} height={56} borderRadius={10} />
-            <View style={styles.songTextBlock}>
-              <SkeletonBox width="65%" height={14} borderRadius={6} />
-              <SkeletonBox width="40%" height={11} borderRadius={5} />
-            </View>
-            <SkeletonBox width={24} height={24} borderRadius={12} />
+        {/* 情報カード */}
+        <View
+          testID="playlist-detail-skeleton-info"
+          style={[styles.infoCard, { backgroundColor: colors.card + "D9" }]}
+        >
+          {/* タイトル行 */}
+          <View style={styles.titleRow}>
+            <SkeletonBox width="60%" height={28} borderRadius={8} />
+            <SkeletonBox width={64} height={26} borderRadius={12} />
           </View>
-        ))}
+
+          {/* メタ情報 */}
+          <View style={styles.metaRow}>
+            <SkeletonBox width={80} height={14} borderRadius={6} />
+            <SkeletonBox width={4} height={4} borderRadius={2} />
+            <SkeletonBox width={100} height={14} borderRadius={6} />
+          </View>
+
+          {/* アクションボタン */}
+          <View style={styles.actionRow}>
+            <SkeletonBox width={120} height={44} borderRadius={16} />
+            <SkeletonBox width={44} height={44} borderRadius={12} />
+          </View>
+        </View>
+
+        {/* 曲リスト */}
+        <View style={styles.songList}>
+          {Array.from({ length: songCount }).map((_, i) => (
+            <View
+              key={i}
+              testID={`playlist-detail-skeleton-item-${i}`}
+              style={styles.songItem}
+            >
+              <SkeletonBox width={56} height={56} borderRadius={10} />
+              <View style={styles.songTextBlock}>
+                <SkeletonBox width="65%" height={14} borderRadius={6} />
+                <SkeletonBox width="40%" height={11} borderRadius={5} />
+              </View>
+              <SkeletonBox width={24} height={24} borderRadius={12} />
+            </View>
+          ))}
+        </View>
       </View>
-    </View>
+    </SkeletonGroup>
   );
 }
 

@@ -1,13 +1,27 @@
 import React from "react";
 import { render } from "@testing-library/react-native";
+import {
+  useSharedValue,
+  withRepeat,
+  cancelAnimation,
+} from "react-native-reanimated";
 import ListSkeleton from "@/components/common/ListSkeleton";
 
 jest.mock("react-native-reanimated", () => {
   const Reanimated = require("react-native-reanimated/mock");
-  return Reanimated;
+  return {
+    ...Reanimated,
+    useSharedValue: jest.fn(Reanimated.useSharedValue),
+    withRepeat: jest.fn(Reanimated.withRepeat),
+    cancelAnimation: jest.fn(Reanimated.cancelAnimation),
+  };
 });
 
 describe("ListSkeleton", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
   it("デフォルト設定でレンダリングされる", () => {
     const { getByTestId } = render(<ListSkeleton />);
     expect(getByTestId("list-skeleton")).toBeTruthy();
@@ -45,5 +59,16 @@ describe("ListSkeleton", () => {
   it("showHeader=false（デフォルト）の場合ヘッダーが表示されない", () => {
     const { queryByTestId } = render(<ListSkeleton />);
     expect(queryByTestId("list-skeleton-header")).toBeNull();
+  });
+
+  it("複数アイテムがあってもシマーアニメーションを1本のみ駆動し、アンマウント時にクリーンアップする", () => {
+    const { unmount } = render(<ListSkeleton count={7} showHeader />);
+
+    expect(useSharedValue).toHaveBeenCalledTimes(1);
+    expect(withRepeat).toHaveBeenCalledTimes(1);
+
+    unmount();
+
+    expect(cancelAnimation).toHaveBeenCalledTimes(1);
   });
 });

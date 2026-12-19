@@ -102,6 +102,9 @@ export default function SongDetailScreen() {
           source={{ uri: song.image_path! }}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
+          cachePolicy="memory-disk"
+          recyclingKey={String(song.id)}
+          priority="high"
         />
         <LinearGradient
           colors={[

@@ -15,12 +15,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
 import Toast from "react-native-toast-message";
 
-import Song from "@/types";
+import Song, { Playlist } from "@/types";
 import { useAuth } from "@/providers/AuthProvider";
 import { usePlayControls } from "@/hooks/audio/useAudioPlayer";
 import { useHeaderStore } from "@/hooks/stores/useHeaderStore";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 import ListItem from "@/components/item/ListItem";
+import { ItemOptionsSheet } from "@/components/item/ItemOptionsMenu";
 import Loading from "@/components/common/Loading";
 import Error from "@/components/common/Error";
 import PlaylistOptionsMenu from "@/components/playlist/PlaylistOptionsMenu";
@@ -30,14 +31,178 @@ import { useGetLocalPlaylist } from "@/hooks/data/useGetLocalPlaylist";
 import { useMutatePlaylistSong } from "@/hooks/mutations/useMutatePlaylistSong";
 import { useOfflineGuard } from "@/hooks/common/useOfflineGuard";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
+import { useSongOptionsMenu } from "@/hooks/common/useSongOptionsMenu";
 import getPublicPlaylistById from "@/actions/playlist/getPublicPlaylistById";
 import { FONTS } from "@/constants/theme";
+import { ThemeDefinition } from "@/constants/ThemeColors";
 import { useStableCallback } from "@/hooks/common/useStableCallback";
 import { getErrorMessage } from "@/lib/utils/error";
 import { CACHED_QUERIES, ROUTES } from "@/constants";
 import { useContentBottomPadding } from "@/hooks/common/useContentBottomPadding";
 
 const { width } = Dimensions.get("window");
+
+interface PlaylistDetailHeaderProps {
+  playlist: Playlist | null;
+  playlistId: string;
+  songs: Song[];
+  isOwner: boolean;
+  colors: ThemeDefinition["colors"];
+  onBack: () => void;
+  onPlayAll: () => void;
+}
+
+function PlaylistDetailHeader({
+  playlist,
+  playlistId,
+  songs,
+  isOwner,
+  colors,
+  onBack,
+  onPlayAll,
+}: PlaylistDetailHeaderProps) {
+  return (
+    <View style={styles.header}>
+      <View style={styles.thumbnailContainer}>
+        <Image
+          source={{ uri: playlist?.image_path }}
+          style={styles.thumbnail}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          priority="high"
+          recyclingKey={playlist?.id ?? playlistId}
+        />
+        <LinearGradient
+          colors={["transparent", "rgba(10,10,10,0.4)", colors.background]}
+          style={styles.thumbnailGradient}
+        />
+
+        {/* 戻るボタン */}
+        <BackButton onPress={onBack} style={styles.backButton} />
+      </View>
+
+      <View style={styles.infoWrapper}>
+        <View style={[styles.infoContainer, { borderColor: colors.border }]}>
+          <View style={styles.titleRow}>
+            <Text
+              style={[styles.title, { color: colors.text }]}
+              numberOfLines={2}
+              ellipsizeMode="tail"
+            >
+              {playlist?.title}
+            </Text>
+            {playlist?.is_public ? (
+              <View
+                style={[
+                  styles.privacyBadge,
+                  {
+                    borderColor: colors.glow,
+                    backgroundColor: colors.glow + "10",
+                  },
+                ]}
+              >
+                <Ionicons name="globe-outline" size={12} color={colors.text} />
+                <Text style={[styles.privacyText, { color: colors.text }]}>
+                  Public
+                </Text>
+              </View>
+            ) : (
+              <View
+                style={[
+                  styles.privacyBadge,
+                  {
+                    borderColor: colors.border,
+                    backgroundColor: "rgba(255,255,255,0.03)",
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="lock-closed-outline"
+                  size={12}
+                  color={colors.subText}
+                />
+                <Text style={[styles.privacyText, { color: colors.subText }]}>
+                  Private
+                </Text>
+              </View>
+            )}
+          </View>
+
+          <View style={styles.metaContainer}>
+            <View style={styles.metaItem}>
+              <Ionicons
+                name="musical-notes-outline"
+                size={14}
+                color={colors.primary}
+              />
+              <Text style={[styles.metaText, { color: colors.subText }]}>
+                {songs.length} tracks
+              </Text>
+            </View>
+            <View
+              style={[styles.metaDot, { backgroundColor: colors.border }]}
+            />
+            <View style={styles.metaItem}>
+              <Ionicons
+                name="person-outline"
+                size={14}
+                color={colors.primary}
+              />
+              <Text style={[styles.metaText, { color: colors.subText }]}>
+                {isOwner ? "Your collection" : "Curated Playlist"}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.actionRow}>
+            <TouchableOpacity
+              style={[
+                styles.playAllButton,
+                {
+                  backgroundColor: colors.primary,
+                  shadowColor: colors.primary,
+                },
+              ]}
+              onPress={onPlayAll}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="play" size={18} color={colors.text} />
+              <Text style={[styles.playAllText, { color: colors.text }]}>
+                PLAY
+              </Text>
+            </TouchableOpacity>
+
+            <PlaylistOptionsMenu
+              playlistId={playlistId}
+              userId={playlist?.user_id}
+              currentTitle={playlist?.title}
+              isPublic={playlist?.is_public}
+              songs={songs}
+            />
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+interface PlaylistDetailEmptyProps {
+  colors: ThemeDefinition["colors"];
+}
+
+function PlaylistDetailEmpty({ colors }: PlaylistDetailEmptyProps) {
+  return (
+    <View style={styles.emptyContainer}>
+      <Ionicons name="musical-notes-outline" size={64} color={colors.border} />
+      <Text style={[styles.emptyText, { color: colors.text }]}>
+        Empty Playlist
+      </Text>
+      <Text style={[styles.emptySubText, { color: colors.subText }]}>
+        Add tracks from your discovery
+      </Text>
+    </View>
+  );
+}
 
 export default function PlaylistDetailScreen() {
   const router = useRouter();
@@ -46,6 +211,12 @@ export default function PlaylistDetailScreen() {
   const colors = useThemeStore((state) => state.colors);
   const setShowHeader = useHeaderStore((state) => state.setShowHeader);
   const bottomPadding = useContentBottomPadding();
+  const {
+    selectedSong,
+    isSongOptionsVisible,
+    openSongOptions,
+    closeSongOptions,
+  } = useSongOptionsMenu();
 
   useFocusEffect(
     useCallback(() => {
@@ -135,6 +306,21 @@ export default function PlaylistDetailScreen() {
     },
   );
 
+  const handleDeleteSelectedSong = useCallback(() => {
+    if (!selectedSong) return;
+    handleDeleteSong(selectedSong);
+  }, [selectedSong, handleDeleteSong]);
+
+  const handleBack = useCallback(() => {
+    router.push(ROUTES.library);
+  }, [router]);
+
+  const handlePlayAll = useCallback(() => {
+    if (resolvedSongs.length > 0) {
+      handleSongPress(resolvedSongs[0]);
+    }
+  }, [resolvedSongs, handleSongPress]);
+
   const renderSongs = useCallback(
     ({ item }: { item: Song }) => (
       <ListItem
@@ -142,180 +328,18 @@ export default function PlaylistDetailScreen() {
         onPress={handleSongPress}
         imageSize="medium"
         showStats={true}
-        onDelete={isOwner ? handleDeleteSong : undefined}
-        currentPlaylistId={playlistId}
+        onOpenMenu={openSongOptions}
       />
     ),
-    [handleSongPress, isOwner, handleDeleteSong, playlistId],
+    [handleSongPress, openSongOptions],
   );
 
   // keyExtractor関数をメモ化
   const keyExtractor = useCallback((item: Song) => item.id, []);
 
-  // renderHeader関数をメモ化
-  const renderHeader = useCallback(
-    () => (
-      <View style={styles.header}>
-        <View style={styles.thumbnailContainer}>
-          <Image
-            source={{ uri: resolvedPlaylist?.image_path }}
-            style={styles.thumbnail}
-            contentFit="cover"
-            cachePolicy="disk"
-          />
-          <LinearGradient
-            colors={["transparent", "rgba(10,10,10,0.4)", colors.background]}
-            style={styles.thumbnailGradient}
-          />
-
-          {/* 戻るボタン */}
-          <BackButton
-            onPress={() => router.push(ROUTES.library)}
-            style={styles.backButton}
-          />
-        </View>
-
-        <View style={styles.infoWrapper}>
-          <View style={[styles.infoContainer, { borderColor: colors.border }]}>
-            <View style={styles.titleRow}>
-              <Text
-                style={[styles.title, { color: colors.text }]}
-                numberOfLines={2}
-                ellipsizeMode="tail"
-              >
-                {resolvedPlaylist?.title}
-              </Text>
-              {resolvedPlaylist?.is_public ? (
-                <View
-                  style={[
-                    styles.privacyBadge,
-                    {
-                      borderColor: colors.glow,
-                      backgroundColor: colors.glow + "10",
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name="globe-outline"
-                    size={12}
-                    color={colors.text}
-                  />
-                  <Text style={[styles.privacyText, { color: colors.text }]}>
-                    Public
-                  </Text>
-                </View>
-              ) : (
-                <View
-                  style={[
-                    styles.privacyBadge,
-                    {
-                      borderColor: colors.border,
-                      backgroundColor: "rgba(255,255,255,0.03)",
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name="lock-closed-outline"
-                    size={12}
-                    color={colors.subText}
-                  />
-                  <Text style={[styles.privacyText, { color: colors.subText }]}>
-                    Private
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            <View style={styles.metaContainer}>
-              <View style={styles.metaItem}>
-                <Ionicons
-                  name="musical-notes-outline"
-                  size={14}
-                  color={colors.primary}
-                />
-                <Text style={[styles.metaText, { color: colors.subText }]}>
-                  {resolvedSongs.length} tracks
-                </Text>
-              </View>
-              <View
-                style={[styles.metaDot, { backgroundColor: colors.border }]}
-              />
-              <View style={styles.metaItem}>
-                <Ionicons
-                  name="person-outline"
-                  size={14}
-                  color={colors.primary}
-                />
-                <Text style={[styles.metaText, { color: colors.subText }]}>
-                  {isOwner ? "Your collection" : "Curated Playlist"}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.actionRow}>
-              <TouchableOpacity
-                style={[
-                  styles.playAllButton,
-                  {
-                    backgroundColor: colors.primary,
-                    shadowColor: colors.primary,
-                  },
-                ]}
-                onPress={() =>
-                  resolvedSongs.length > 0 && handleSongPress(resolvedSongs[0])
-                }
-                activeOpacity={0.8}
-              >
-                <Ionicons name="play" size={18} color={colors.text} />
-                <Text style={[styles.playAllText, { color: colors.text }]}>
-                  PLAY
-                </Text>
-              </TouchableOpacity>
-
-              <PlaylistOptionsMenu
-                playlistId={playlistId}
-                userId={resolvedPlaylist?.user_id}
-                currentTitle={resolvedPlaylist?.title}
-                isPublic={resolvedPlaylist?.is_public}
-                songs={resolvedSongs}
-              />
-            </View>
-          </View>
-        </View>
-      </View>
-    ),
-    [
-      resolvedPlaylist,
-      resolvedSongs,
-      isOwner,
-      router,
-      playlistId,
-      handleSongPress,
-      colors,
-    ],
-  );
-
   const listContentStyle = useMemo(
     () => ({ paddingBottom: bottomPadding }),
     [bottomPadding],
-  );
-  const renderEmpty = useCallback(
-    () => (
-      <View style={styles.emptyContainer}>
-        <Ionicons
-          name="musical-notes-outline"
-          size={64}
-          color={colors.border}
-        />
-        <Text style={[styles.emptyText, { color: colors.text }]}>
-          Empty Playlist
-        </Text>
-        <Text style={[styles.emptySubText, { color: colors.subText }]}>
-          Add tracks from your discovery
-        </Text>
-      </View>
-    ),
-    [colors],
   );
 
   if (isLoading || isLoadingPlaylist || (!playlist && isLoadingRemote))
@@ -335,10 +359,28 @@ export default function PlaylistDetailScreen() {
         data={resolvedSongs}
         keyExtractor={keyExtractor}
         renderItem={renderSongs}
-        ListHeaderComponent={renderHeader}
+        ListHeaderComponent={
+          <PlaylistDetailHeader
+            playlist={resolvedPlaylist}
+            playlistId={playlistId}
+            songs={resolvedSongs}
+            isOwner={isOwner}
+            colors={colors}
+            onBack={handleBack}
+            onPlayAll={handlePlayAll}
+          />
+        }
         contentContainerStyle={listContentStyle}
         key={"playlist-songs-list"}
-        ListEmptyComponent={renderEmpty}
+        ListEmptyComponent={<PlaylistDetailEmpty colors={colors} />}
+      />
+
+      <ItemOptionsSheet
+        song={selectedSong}
+        onDelete={isOwner ? handleDeleteSelectedSong : undefined}
+        currentPlaylistId={playlistId}
+        visible={isSongOptionsVisible}
+        onClose={closeSongOptions}
       />
     </SafeAreaView>
   );

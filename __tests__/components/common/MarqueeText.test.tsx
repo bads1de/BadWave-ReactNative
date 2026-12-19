@@ -86,7 +86,21 @@ describe("MarqueeText", () => {
         <MarqueeText text={longText} animate={false} />
       );
 
-      expect(getByText(longText)).toBeTruthy();
+      const textElement = getByText(longText);
+      expect(textElement).toBeTruthy();
+      expect(textElement.props.numberOfLines).toBe(1);
+      expect(textElement.props.ellipsizeMode).toBe("tail");
+      expect(queryByTestId("marquee-component")).toBeNull();
+    });
+
+    it("非アニメーション時（短いテキスト）は高さガタつき防止のため numberOfLines={1} と ellipsizeMode='tail' が付与される", () => {
+      const { getByText, queryByTestId } = render(
+        <MarqueeText text="Short Title" />
+      );
+
+      const textElement = getByText("Short Title");
+      expect(textElement.props.numberOfLines).toBe(1);
+      expect(textElement.props.ellipsizeMode).toBe("tail");
       expect(queryByTestId("marquee-component")).toBeNull();
     });
   });

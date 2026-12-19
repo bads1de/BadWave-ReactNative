@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { View, StyleSheet, Dimensions } from "react-native";
-import SkeletonBox from "@/components/common/SkeletonBox";
+import SkeletonBox, { SkeletonGroup } from "@/components/common/SkeletonBox";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
@@ -27,89 +27,94 @@ function SongDetailSkeleton({
   const colors = useThemeStore((state) => state.colors);
 
   return (
-    <View
-      testID="song-detail-skeleton"
-      style={[styles.container, { backgroundColor: colors.background }]}
-    >
-      {/* ヒーロー画像エリア */}
-      <SkeletonBox
-        testID="song-detail-skeleton-hero"
-        width="100%"
-        height={heroHeight}
-        borderRadius={0}
-      />
-
-      {/* メインコンテンツ */}
+    <SkeletonGroup>
       <View
-        style={[
-          styles.mainContent,
-          { backgroundColor: colors.background, marginTop: -40 },
-        ]}
+        testID="song-detail-skeleton"
+        style={[styles.container, { backgroundColor: colors.background }]}
       >
-        {/* タイトルセクション */}
-        <View testID="song-detail-skeleton-title" style={styles.titleSection}>
-          <SkeletonBox width="75%" height={48} borderRadius={10} />
-          <SkeletonBox
-            width="45%"
-            height={22}
-            borderRadius={8}
-            style={styles.authorLine}
-          />
-        </View>
+        {/* ヒーロー画像エリア */}
+        <SkeletonBox
+          testID="song-detail-skeleton-hero"
+          width="100%"
+          height={heroHeight}
+          borderRadius={0}
+        />
 
-        {/* アクションバー */}
-        <View style={styles.actionBar}>
-          <SkeletonBox width={100} height={100} borderRadius={50} />
-          <View style={styles.utilityIcons}>
-            <SkeletonBox width={60} height={60} borderRadius={30} />
-            <SkeletonBox width={60} height={60} borderRadius={30} />
+        {/* メインコンテンツ */}
+        <View
+          style={[
+            styles.mainContent,
+            { backgroundColor: colors.background, marginTop: -40 },
+          ]}
+        >
+          {/* タイトルセクション */}
+          <View testID="song-detail-skeleton-title" style={styles.titleSection}>
+            <SkeletonBox width="75%" height={48} borderRadius={10} />
+            <SkeletonBox
+              width="45%"
+              height={22}
+              borderRadius={8}
+              style={styles.authorLine}
+            />
           </View>
-        </View>
 
-        {/* メタ情報 */}
-        <View testID="song-detail-skeleton-meta" style={styles.metaRow}>
-          {["GENRE", "STREAMS", "YEAR"].map((_, i) => (
-            <View key={i} style={styles.metaItem}>
-              <SkeletonBox width="60%" height={10} borderRadius={4} />
-              <SkeletonBox
-                width="80%"
-                height={18}
-                borderRadius={6}
-                style={styles.metaValue}
-              />
+          {/* アクションバー */}
+          <View style={styles.actionBar}>
+            <SkeletonBox width={100} height={100} borderRadius={50} />
+            <View style={styles.utilityIcons}>
+              <SkeletonBox width={60} height={60} borderRadius={30} />
+              <SkeletonBox width={60} height={60} borderRadius={30} />
             </View>
-          ))}
-        </View>
-
-        {/* 歌詞セクション */}
-        <View testID="song-detail-skeleton-lyrics" style={styles.lyricsSection}>
-          <View style={styles.lyricsSectionHeader}>
-            <SkeletonBox width={50} height={26} borderRadius={4} />
-            <SkeletonBox width={140} height={24} borderRadius={6} />
           </View>
 
-          <View
-            style={[
-              styles.lyricsBox,
-              {
-                backgroundColor: colors.card + "40",
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            {Array.from({ length: lyricsLineCount }).map((_, i) => (
-              <SkeletonBox
-                key={i}
-                width={`${60 + ((i * 17) % 35)}%`}
-                height={14}
-                borderRadius={6}
-                style={styles.lyricLine}
-              />
+          {/* メタ情報 */}
+          <View testID="song-detail-skeleton-meta" style={styles.metaRow}>
+            {["GENRE", "STREAMS", "YEAR"].map((_, i) => (
+              <View key={i} style={styles.metaItem}>
+                <SkeletonBox width="60%" height={10} borderRadius={4} />
+                <SkeletonBox
+                  width="80%"
+                  height={18}
+                  borderRadius={6}
+                  style={styles.metaValue}
+                />
+              </View>
             ))}
+          </View>
+
+          {/* 歌詞セクション */}
+          <View
+            testID="song-detail-skeleton-lyrics"
+            style={styles.lyricsSection}
+          >
+            <View style={styles.lyricsSectionHeader}>
+              <SkeletonBox width={50} height={26} borderRadius={4} />
+              <SkeletonBox width={140} height={24} borderRadius={6} />
+            </View>
+
+            <View
+              style={[
+                styles.lyricsBox,
+                {
+                  backgroundColor: colors.card + "40",
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              {Array.from({ length: lyricsLineCount }).map((_, i) => (
+                <SkeletonBox
+                  key={i}
+                  width={`${60 + ((i * 17) % 35)}%`}
+                  height={14}
+                  borderRadius={6}
+                  style={styles.lyricLine}
+                />
+              ))}
+            </View>
           </View>
         </View>
       </View>
-    </View>
+    </SkeletonGroup>
   );
 }
 

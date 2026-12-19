@@ -21,6 +21,86 @@ interface CreatePlaylistProps {
   children?: React.ReactNode;
 }
 
+interface CreatePlaylistSheetContentProps {
+  playlistName: string;
+  onChangePlaylistName: (text: string) => void;
+  onClose: () => void;
+  onSubmit: () => void;
+  isPending: boolean;
+  errorMessage?: string;
+}
+
+function CreatePlaylistSheetContent({
+  playlistName,
+  onChangePlaylistName,
+  onClose,
+  onSubmit,
+  isPending,
+  errorMessage,
+}: CreatePlaylistSheetContentProps) {
+  const colors = useThemeStore((state) => state.colors);
+
+  return (
+    <>
+      <View style={styles.header}>
+        <View style={styles.headerTitleRow}>
+          <ListPlus size={22} color={colors.primary} strokeWidth={2} />
+          <Text style={[styles.title, { color: colors.text }]}>
+            Create Playlist
+          </Text>
+        </View>
+        <TouchableOpacity
+          onPress={onClose}
+          style={[styles.closeIconButton, { backgroundColor: colors.card }]}
+        >
+          <X size={20} color={colors.text} strokeWidth={1.5} />
+        </TouchableOpacity>
+      </View>
+
+      <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+      <View style={styles.content}>
+        <Text style={[styles.label, { color: colors.subText }]}>
+          Playlist Name
+        </Text>
+        <TextInput
+          style={[
+            styles.input,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.border,
+              color: colors.text,
+            },
+          ]}
+          onChangeText={onChangePlaylistName}
+          value={playlistName}
+          placeholder="My Awesome Playlist"
+          placeholderTextColor={colors.subText + "80"}
+          autoFocus
+          testID="playlist-name-input"
+          selectionColor={colors.primary}
+        />
+        {errorMessage && <Text style={styles.errorText}>{errorMessage}</Text>}
+      </View>
+
+      <TouchableOpacity
+        style={[
+          styles.submitButton,
+          { backgroundColor: colors.primary },
+          isPending && styles.submitButtonDisabled,
+        ]}
+        onPress={onSubmit}
+        disabled={isPending}
+        testID="create-button"
+      >
+        <Text style={[styles.submitButtonText, { color: "#fff" }]}>
+          {isPending ? "Creating..." : "Create Playlist"}
+        </Text>
+      </TouchableOpacity>
+    </>
+  );
+}
+
 function CreatePlaylist({ children }: CreatePlaylistProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [playlistName, setPlaylistName] = useState("");
@@ -117,63 +197,14 @@ function CreatePlaylist({ children }: CreatePlaylistProps) {
           closeTranslateDuration: ANIMATION_DURATION.normal,
         }}
       >
-        <View style={styles.header}>
-          <View style={styles.headerTitleRow}>
-            <ListPlus size={22} color={colors.primary} strokeWidth={2} />
-            <Text style={[styles.title, { color: colors.text }]}>
-              Create Playlist
-            </Text>
-          </View>
-          <TouchableOpacity
-            onPress={handleCloseModal}
-            style={[styles.closeIconButton, { backgroundColor: colors.card }]}
-          >
-            <X size={20} color={colors.text} strokeWidth={1.5} />
-          </TouchableOpacity>
-        </View>
-
-        <View style={[styles.divider, { backgroundColor: colors.border }]} />
-
-        <View style={styles.content}>
-          <Text style={[styles.label, { color: colors.subText }]}>
-            Playlist Name
-          </Text>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-                color: colors.text,
-              },
-            ]}
-            onChangeText={setPlaylistName}
-            value={playlistName}
-            placeholder="My Awesome Playlist"
-            placeholderTextColor={colors.subText + "80"}
-            autoFocus
-            testID="playlist-name-input"
-            selectionColor={colors.primary}
-          />
-          {createPlaylist.error && (
-            <Text style={styles.errorText}>{createPlaylist.error.message}</Text>
-          )}
-        </View>
-
-        <TouchableOpacity
-          style={[
-            styles.submitButton,
-            { backgroundColor: colors.primary },
-            createPlaylist.isPending && styles.submitButtonDisabled,
-          ]}
-          onPress={handleCreatePlaylist}
-          disabled={createPlaylist.isPending}
-          testID="create-button"
-        >
-          <Text style={[styles.submitButtonText, { color: "#fff" }]}>
-            {createPlaylist.isPending ? "Creating..." : "Create Playlist"}
-          </Text>
-        </TouchableOpacity>
+        <CreatePlaylistSheetContent
+          playlistName={playlistName}
+          onChangePlaylistName={setPlaylistName}
+          onClose={handleCloseModal}
+          onSubmit={handleCreatePlaylist}
+          isPending={createPlaylist.isPending}
+          errorMessage={createPlaylist.error?.message}
+        />
       </BottomSheet>
     </>
   );

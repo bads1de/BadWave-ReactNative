@@ -1,5 +1,6 @@
 import React from "react";
-import { render, fireEvent, waitFor } from "@testing-library/react-native";
+import { Modal } from "react-native";
+import { render, fireEvent, waitFor, act } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import CreatePlaylist from "@/components/playlist/CreatePlaylist";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
@@ -68,6 +69,16 @@ describe("CreatePlaylist Component", () => {
     });
   });
 
+  it("初期状態ではモーダルおよび autoFocus 付き TextInput がマウントされない", () => {
+    const { queryByTestId, UNSAFE_queryAllByType } = render(<CreatePlaylist />, {
+      wrapper: createWrapper(),
+    });
+
+    expect(queryByTestId("playlist-name-input")).toBeNull();
+    expect(queryByTestId("create-button")).toBeNull();
+    expect(UNSAFE_queryAllByType(Modal)).toHaveLength(0);
+  });
+
   it("正常系: モーダルを開いて名前を入力し、プレイリストを作成できる", async () => {
     const { getByTestId, getByPlaceholderText } = render(<CreatePlaylist />, {
       wrapper: createWrapper(),
@@ -96,7 +107,9 @@ describe("CreatePlaylist Component", () => {
     });
 
     const mutationOptions = mockMutate.mock.calls[0][1];
-    mutationOptions.onSuccess();
+    act(() => {
+      mutationOptions.onSuccess();
+    });
 
     expect(Toast.show).toHaveBeenCalledWith(
       expect.objectContaining({ type: "success" }),

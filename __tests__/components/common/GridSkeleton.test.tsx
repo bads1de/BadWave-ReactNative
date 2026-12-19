@@ -1,13 +1,27 @@
 import React from "react";
 import { render } from "@testing-library/react-native";
+import {
+  useSharedValue,
+  withRepeat,
+  cancelAnimation,
+} from "react-native-reanimated";
 import GridSkeleton from "@/components/common/GridSkeleton";
 
 jest.mock("react-native-reanimated", () => {
   const Reanimated = require("react-native-reanimated/mock");
-  return Reanimated;
+  return {
+    ...Reanimated,
+    useSharedValue: jest.fn(Reanimated.useSharedValue),
+    withRepeat: jest.fn(Reanimated.withRepeat),
+    cancelAnimation: jest.fn(Reanimated.cancelAnimation),
+  };
 });
 
 describe("GridSkeleton", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
   it("デフォルト設定でレンダリングされる", () => {
     const { getByTestId } = render(<GridSkeleton />);
     expect(getByTestId("grid-skeleton")).toBeTruthy();
@@ -33,5 +47,16 @@ describe("GridSkeleton", () => {
   it("columns=2（デフォルト）の場合2列レイアウトのコンテナが存在する", () => {
     const { getByTestId } = render(<GridSkeleton />);
     expect(getByTestId("grid-skeleton")).toBeTruthy();
+  });
+
+  it("画面全体でシマーアニメーションを1本のみ駆動し、アンマウント時にクリーンアップする", () => {
+    const { unmount } = render(<GridSkeleton showHeader />);
+
+    expect(useSharedValue).toHaveBeenCalledTimes(1);
+    expect(withRepeat).toHaveBeenCalledTimes(1);
+
+    unmount();
+
+    expect(cancelAnimation).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useMemo } from "react";
-import { View, StyleSheet, Text } from "react-native";
+import { View, StyleSheet, Text, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { FlashList } from "@shopify/flash-list";
 import { Search, CloudOff, Music, ListMusic } from "lucide-react-native";
@@ -7,11 +7,13 @@ import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 import { useSearchScreen, SearchType } from "@/hooks/common/useSearchScreen";
 import { useContentBottomPadding } from "@/hooks/common/useContentBottomPadding";
+import { useSongOptionsMenu } from "@/hooks/common/useSongOptionsMenu";
 import { SearchBar } from "@/components/search/SearchBar";
 import { SearchHistory } from "@/components/search/SearchHistory";
 import { TabSwitcher, TabOption } from "@/components/common/TabSwitcher";
 import ListItem from "@/components/item/ListItem";
 import PlaylistItem from "@/components/item/PlaylistItem";
+import { ItemOptionsSheet } from "@/components/item/ItemOptionsMenu";
 import Loading from "@/components/common/Loading";
 import Error from "@/components/common/Error";
 import { FONTS } from "@/constants/theme";
@@ -37,6 +39,14 @@ function SearchScreen() {
   const { isOnline } = useNetworkStatus();
   const colors = useThemeStore((state) => state.colors);
   const bottomPadding = useContentBottomPadding();
+  const { width: windowWidth } = useWindowDimensions();
+  const playlistItemWidth = (windowWidth - 64) / 2;
+  const {
+    selectedSong,
+    isSongOptionsVisible,
+    openSongOptions,
+    closeSongOptions,
+  } = useSongOptionsMenu();
 
   const {
     controlledValue,
@@ -64,16 +74,24 @@ function SearchScreen() {
 
   const renderSongItem = useCallback(
     ({ item }: { item: Song }) => (
-      <ListItem song={item} onPress={handleSongPress} />
+      <ListItem
+        song={item}
+        onPress={handleSongPress}
+        onOpenMenu={openSongOptions}
+      />
     ),
-    [handleSongPress],
+    [handleSongPress, openSongOptions],
   );
 
   const renderPlaylistItem = useCallback(
     ({ item }: { item: Playlist }) => (
-      <PlaylistItem playlist={item} onPress={handlePlaylistPress} />
+      <PlaylistItem
+        playlist={item}
+        onPress={handlePlaylistPress}
+        width={playlistItemWidth}
+      />
     ),
-    [handlePlaylistPress],
+    [handlePlaylistPress, playlistItemWidth],
   );
 
   const keyExtractor = useCallback((item: Song | Playlist) => item.id, []);
@@ -170,6 +188,12 @@ function SearchScreen() {
           contentContainerStyle={playlistsListStyle}
         />
       )}
+
+      <ItemOptionsSheet
+        song={selectedSong}
+        visible={isSongOptionsVisible}
+        onClose={closeSongOptions}
+      />
     </SafeAreaView>
   );
 }

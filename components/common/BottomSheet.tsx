@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Dimensions,
   Modal,
@@ -10,6 +10,8 @@ import {
   ViewStyle,
 } from "react-native";
 import Animated, {
+  cancelAnimation,
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -83,6 +85,10 @@ export interface BottomSheetProps {
   animation?: BottomSheetAnimationConfig;
 }
 
+interface BottomSheetSheetProps extends BottomSheetProps {
+  onCloseAnimationComplete: () => void;
+}
+
 /**
  * ボトムシートの共通スキャフォールド。
  *
@@ -109,7 +115,8 @@ function BottomSheetSheet({
   safeAreaMinInset,
   safeAreaExtraInset = 20,
   animation,
-}: BottomSheetProps) {
+  onCloseAnimationComplete,
+}: BottomSheetSheetProps) {
   const colors = useThemeStore((state) => state.colors);
   const insets = useSafeAreaInsets();
 
@@ -129,16 +136,43 @@ function BottomSheetSheet({
     }
 
     if (visible) {
-      opacity.value = withTiming(1, { duration: openOpacityDuration });
-      translateY.value = openWithSpring
-        ? withSpring(0, SPRING_CONFIG.smooth)
-        : withTiming(0, { duration: closeTranslateDuration });
+      opacity.set(withTiming(1, { duration: openOpacityDuration }));
+      translateY.set(
+        openWithSpring
+          ? withSpring(0, SPRING_CONFIG.smooth)
+          : withTiming(0, { duration: closeTranslateDuration }),
+      );
     } else {
-      opacity.value = withTiming(0, { duration: closeOpacityDuration });
-      translateY.value = withTiming(SCREEN_HEIGHT, {
-        duration: closeTranslateDuration,
-      });
+      const handleCloseDone = (finished?: boolean) => {
+        "worklet";
+        if (finished) {
+          runOnJS(onCloseAnimationComplete)();
+        }
+      };
+
+      if (closeOpacityDuration > closeTranslateDuration) {
+        opacity.set(
+          withTiming(0, { duration: closeOpacityDuration }, handleCloseDone),
+        );
+        translateY.set(
+          withTiming(SCREEN_HEIGHT, { duration: closeTranslateDuration }),
+        );
+      } else {
+        opacity.set(withTiming(0, { duration: closeOpacityDuration }));
+        translateY.set(
+          withTiming(
+            SCREEN_HEIGHT,
+            { duration: closeTranslateDuration },
+            handleCloseDone,
+          ),
+        );
+      }
     }
+
+    return () => {
+      cancelAnimation(opacity);
+      cancelAnimation(translateY);
+    };
   }, [
     visible,
     animated,
@@ -148,6 +182,7 @@ function BottomSheetSheet({
     closeOpacityDuration,
     closeTranslateDuration,
     openWithSpring,
+    onCloseAnimationComplete,
   ]);
 
   const sheetAnimatedStyle = useAnimatedStyle(() => ({
@@ -184,7 +219,11 @@ function BottomSheetSheet({
   );
 
   return (
-    <View style={styles.modalRoot} testID={rootTestID}>
+    <View
+      style={styles.modalRoot}
+      testID={rootTestID}
+      pointerEvents={visible ? "auto" : "none"}
+    >
       {animated ? (
         <Animated.View
           style={[
@@ -224,21 +263,59 @@ function BottomSheetSheet({
 export function BottomSheet(props: BottomSheetProps) {
   const { visible, onClose, insetProvider, statusBarTranslucent, animated } =
     props;
+  const isAnimated = animated !== false;
+  const [isRendered, setIsRendered] = useState(visible);
+
+  // visible が true になったタイミングで Effect を介さず同期的にマウント状態へ遷移
+  if (visible && !isRendered) {
+    setIsRendered(true);
+  }
+
+  const handleCloseAnimationComplete = useCallback(() => {
+    setIsRendered(false);
+  }, []);
+
+  // animated=false のときはネイティブ Modal の閉じアニメーション猶予後にアンマウント
+  useEffect(() => {
+    if (isAnimated || visible || !isRendered) {
+      return;
+    }
+
+    const timeout = setTimeout(() => {
+      setIsRendered(false);
+    }, ANIMATION_DURATION.normal);
+
+    return () => {
+      clearTimeout(timeout);
+    };
+  }, [isAnimated, visible, isRendered]);
+
+  if (!isRendered) {
+    return null;
+  }
 
   return (
     <Modal
-      visible={visible}
+      visible={isAnimated ? isRendered : visible}
       transparent
-      animationType={animated === false ? (props.animationType ?? "slide") : "none"}
+      animationType={
+        animated === false ? (props.animationType ?? "slide") : "none"
+      }
       statusBarTranslucent={statusBarTranslucent}
       onRequestClose={onClose}
     >
       {insetProvider ? (
         <SafeAreaProvider style={styles.flex}>
-          <BottomSheetSheet {...props} />
+          <BottomSheetSheet
+            {...props}
+            onCloseAnimationComplete={handleCloseAnimationComplete}
+          />
         </SafeAreaProvider>
       ) : (
-        <BottomSheetSheet {...props} />
+        <BottomSheetSheet
+          {...props}
+          onCloseAnimationComplete={handleCloseAnimationComplete}
+        />
       )}
     </Modal>
   );

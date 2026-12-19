@@ -5,9 +5,18 @@ import Song from "@/types";
 
 // モック
 const mockItemOptionsMenu = jest.fn((_props: any) => null);
+const mockItemOptionsButton = jest.fn((props: any) => {
+  const React = require("react");
+  const { TouchableOpacity } = require("react-native");
+  return React.createElement(TouchableOpacity, {
+    testID: "item-options-button",
+    onPress: props.onPress,
+  });
+});
 jest.mock("@/components/item/ItemOptionsMenu", () => ({
   __esModule: true,
   default: (props: any) => mockItemOptionsMenu(props),
+  ItemOptionsButton: (props: any) => mockItemOptionsButton(props),
 }));
 jest.mock("@expo/vector-icons", () => ({
   Ionicons: "Ionicons",
@@ -84,5 +93,51 @@ describe("ListItem Component", () => {
     expect(typeof passedProps.onDelete).toBe("function");
     passedProps.onDelete();
     expect(onDeleteMock).toHaveBeenCalledWith(mockSong);
+  });
+
+  it("onOpenMenu が指定された場合は ItemOptionsMenu をマウントせず ItemOptionsButton で onOpenMenu(song) を呼ぶ", () => {
+    mockItemOptionsMenu.mockClear();
+    mockItemOptionsButton.mockClear();
+    const onOpenMenu = jest.fn();
+
+    const { getByTestId } = render(
+      <ListItem
+        song={mockSong}
+        onPress={jest.fn()}
+        onOpenMenu={onOpenMenu}
+      />,
+    );
+
+    expect(mockItemOptionsMenu).not.toHaveBeenCalled();
+    expect(mockItemOptionsButton).toHaveBeenCalledTimes(1);
+
+    fireEvent.press(getByTestId("item-options-button"));
+    expect(onOpenMenu).toHaveBeenCalledWith(mockSong);
+  });
+
+  it("memo 比較関数が onOpenMenu の変更を検知して最新ハンドラを呼ぶ", () => {
+    const onPress = jest.fn();
+    const firstOpenMenu = jest.fn();
+    const secondOpenMenu = jest.fn();
+
+    const { rerender, getByTestId } = render(
+      <ListItem
+        song={mockSong}
+        onPress={onPress}
+        onOpenMenu={firstOpenMenu}
+      />,
+    );
+
+    rerender(
+      <ListItem
+        song={mockSong}
+        onPress={onPress}
+        onOpenMenu={secondOpenMenu}
+      />,
+    );
+
+    fireEvent.press(getByTestId("item-options-button"));
+    expect(firstOpenMenu).not.toHaveBeenCalled();
+    expect(secondOpenMenu).toHaveBeenCalledWith(mockSong);
   });
 });

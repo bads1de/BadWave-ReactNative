@@ -36,7 +36,13 @@ function MarqueeText({
           <Text style={[styles.text, textStyle]}>{text}</Text>
         </Marquee>
       ) : (
-        <Text style={[styles.text, textStyle]}>{text}</Text>
+        <Text
+          style={[styles.text, textStyle]}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+        >
+          {text}
+        </Text>
       )}
     </View>
   );

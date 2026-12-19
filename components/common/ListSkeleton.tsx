@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { View, StyleSheet } from "react-native";
-import SkeletonBox from "@/components/common/SkeletonBox";
+import SkeletonBox, { SkeletonGroup } from "@/components/common/SkeletonBox";
 
 interface ListSkeletonProps {
   /** 表示するアイテム数 (デフォルト: 5) */
@@ -33,44 +33,46 @@ function ListSkeleton({
   paddingHorizontal = 20,
 }: ListSkeletonProps) {
   return (
-    <View
-      testID="list-skeleton"
-      style={[styles.container, { paddingHorizontal }]}
-    >
-      {showHeader && (
-        <View testID="list-skeleton-header" style={styles.header}>
-          <SkeletonBox width="30%" height={12} borderRadius={6} />
-          <SkeletonBox width="60%" height={28} borderRadius={8} />
-        </View>
-      )}
-
-      {Array.from({ length: count }).map((_, i) => (
-        <View
-          key={i}
-          testID={`list-skeleton-item-${i}`}
-          style={[styles.item, { height: itemHeight }]}
-        >
-          {showAvatar && (
-            <SkeletonBox
-              testID={`list-skeleton-avatar-${i}`}
-              width={avatarSize}
-              height={avatarSize}
-              borderRadius={avatarRadius}
-            />
-          )}
-          <View style={styles.textBlock}>
-            <SkeletonBox width="65%" height={14} borderRadius={6} />
-            <SkeletonBox
-              width="40%"
-              height={11}
-              borderRadius={5}
-              style={styles.subLine}
-            />
+    <SkeletonGroup>
+      <View
+        testID="list-skeleton"
+        style={[styles.container, { paddingHorizontal }]}
+      >
+        {showHeader && (
+          <View testID="list-skeleton-header" style={styles.header}>
+            <SkeletonBox width="30%" height={12} borderRadius={6} />
+            <SkeletonBox width="60%" height={28} borderRadius={8} />
           </View>
-          <SkeletonBox width={32} height={32} borderRadius={16} />
-        </View>
-      ))}
-    </View>
+        )}
+
+        {Array.from({ length: count }).map((_, i) => (
+          <View
+            key={i}
+            testID={`list-skeleton-item-${i}`}
+            style={[styles.item, { height: itemHeight }]}
+          >
+            {showAvatar && (
+              <SkeletonBox
+                testID={`list-skeleton-avatar-${i}`}
+                width={avatarSize}
+                height={avatarSize}
+                borderRadius={avatarRadius}
+              />
+            )}
+            <View style={styles.textBlock}>
+              <SkeletonBox width="65%" height={14} borderRadius={6} />
+              <SkeletonBox
+                width="40%"
+                height={11}
+                borderRadius={5}
+                style={styles.subLine}
+              />
+            </View>
+            <SkeletonBox width={32} height={32} borderRadius={16} />
+          </View>
+        ))}
+      </View>
+    </SkeletonGroup>
   );
 }
 

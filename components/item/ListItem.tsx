@@ -4,7 +4,9 @@ import { Image } from "expo-image";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import Song from "@/types";
-import ItemOptionsMenu from "@/components/item/ItemOptionsMenu";
+import ItemOptionsMenu, {
+  ItemOptionsButton,
+} from "@/components/item/ItemOptionsMenu";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 import { FONTS } from "@/constants/theme";
 import { moderateScale } from "react-native-size-matters";
@@ -17,6 +19,7 @@ interface ListItemProps {
   onDelete?: (song: Song) => void;
   testID?: string;
   currentPlaylistId?: string;
+  onOpenMenu?: (song: Song) => void;
 }
 
 function ListItem({
@@ -27,6 +30,7 @@ function ListItem({
   onDelete,
   testID,
   currentPlaylistId,
+  onOpenMenu,
 }: ListItemProps) {
   const getImageSize = () => {
     switch (imageSize) {
@@ -55,6 +59,11 @@ function ListItem({
   const handleTitlePress = useCallback(() => {
     router.push(`/song/${song.id}`);
   }, [router, song.id]);
+
+  const handleMenuPress = useCallback(() => {
+    if (!onOpenMenu) return;
+    onOpenMenu(song);
+  }, [onOpenMenu, song]);
 
   return (
     <TouchableOpacity
@@ -134,11 +143,15 @@ function ListItem({
           )}
         </View>
       </View>
-      <ItemOptionsMenu
-        song={song}
-        onDelete={onDelete ? handleDelete : undefined}
-        currentPlaylistId={currentPlaylistId}
-      />
+      {onOpenMenu ? (
+        <ItemOptionsButton onPress={handleMenuPress} />
+      ) : (
+        <ItemOptionsMenu
+          song={song}
+          onDelete={onDelete ? handleDelete : undefined}
+          currentPlaylistId={currentPlaylistId}
+        />
+      )}
     </TouchableOpacity>
   );
 }
@@ -217,6 +230,7 @@ export default memo(ListItem, (prevProps, nextProps) => {
     prevProps.imageSize === nextProps.imageSize &&
     prevProps.onDelete === nextProps.onDelete &&
     prevProps.testID === nextProps.testID &&
-    prevProps.currentPlaylistId === nextProps.currentPlaylistId
+    prevProps.currentPlaylistId === nextProps.currentPlaylistId &&
+    prevProps.onOpenMenu === nextProps.onOpenMenu
   );
 });

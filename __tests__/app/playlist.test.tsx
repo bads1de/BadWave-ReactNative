@@ -1,5 +1,5 @@
 import React from "react";
-import { render, waitFor } from "@testing-library/react-native";
+import { render, waitFor, act } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import PlaylistDetailScreen from "@/app/(tabs)/playlist/[playlistId]";
 import { CACHED_QUERIES } from "@/constants";
@@ -14,6 +14,13 @@ jest.mock("@/components/item/ListItem", () => ({
   __esModule: true,
   default: (props: any) => mockListItem(props),
 }));
+const mockItemOptionsSheet = jest.fn((_props: any) => null);
+jest.mock("@/components/item/ItemOptionsMenu", () => ({
+  __esModule: true,
+  default: () => null,
+  ItemOptionsButton: () => null,
+  ItemOptionsSheet: (props: any) => mockItemOptionsSheet(props),
+}));
 jest.mock("@/components/common/Loading", () => ({
   __esModule: true,
   default: () => null,
@@ -22,10 +29,21 @@ jest.mock("@/components/common/Error", () => ({
   __esModule: true,
   default: ({ message }: { message: string }) => null,
 }));
-jest.mock("@/components/playlist/PlaylistOptionsMenu", () => ({
-  __esModule: true,
-  default: () => null,
-}));
+const mockPlaylistOptionsMenuMount = jest.fn();
+const mockPlaylistOptionsMenuRender = jest.fn();
+jest.mock("@/components/playlist/PlaylistOptionsMenu", () => {
+  const React = require("react");
+  return {
+    __esModule: true,
+    default: (props: any) => {
+      mockPlaylistOptionsMenuRender(props);
+      React.useEffect(() => {
+        mockPlaylistOptionsMenuMount();
+      }, []);
+      return null;
+    },
+  };
+});
 
 // フックのモック
 jest.mock("@/hooks/audio/useAudioPlayer", () => ({
@@ -58,7 +76,10 @@ jest.mock("@/actions/playlist/getPublicPlaylistById", () => ({
 
 // 外部ライブラリのモック
 jest.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
-jest.mock("expo-image", () => ({ Image: "Image" }));
+const mockImage = jest.fn((_props: any) => null);
+jest.mock("expo-image", () => ({
+  Image: (props: any) => mockImage(props),
+}));
 jest.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
 jest.mock("expo-blur", () => ({ BlurView: "BlurView" }));
 jest.mock("react-native-toast-message", () => ({
@@ -74,17 +95,21 @@ jest.mock("expo-router", () => ({
   useFocusEffect: jest.fn((fn) => fn()),
   useLocalSearchParams: jest.fn(),
 }));
+const mockFlashListProps = jest.fn();
 jest.mock("@shopify/flash-list", () => ({
   FlashList: (props: any) => {
+    mockFlashListProps(props);
     const React = require("react");
     const { View } = require("react-native");
+    const resolveComponent = (comp: any) => {
+      if (!comp) return null;
+      if (React.isValidElement(comp)) return comp;
+      return React.createElement(comp);
+    };
     return React.createElement(
       View,
       null,
-      props.ListHeaderComponent &&
-        (typeof props.ListHeaderComponent === "function"
-          ? props.ListHeaderComponent()
-          : props.ListHeaderComponent),
+      resolveComponent(props.ListHeaderComponent),
       props.data && props.data.length > 0
         ? props.data.map((item: any, index: number) =>
             React.createElement(
@@ -93,10 +118,7 @@ jest.mock("@shopify/flash-list", () => ({
               props.renderItem({ item }),
             ),
           )
-        : props.ListEmptyComponent &&
-            (typeof props.ListEmptyComponent === "function"
-              ? props.ListEmptyComponent()
-              : props.ListEmptyComponent),
+        : resolveComponent(props.ListEmptyComponent),
     );
   },
 }));
@@ -181,7 +203,11 @@ describe("PlaylistDetailScreen", () => {
     expect(getByText("2 tracks")).toBeTruthy();
   });
 
-  it("オーナーログイン時は ListItem に onDelete を渡し Your collection を表示する", () => {
+  it("オーナーログイン時は ListItem に onOpenMenu を渡し、ホイストした ItemOptionsSheet で削除できる", async () => {
+    const removeMutateAsync = jest.fn().mockResolvedValue(undefined);
+    useMutatePlaylistSong.mockReturnValue({
+      removeSong: { mutateAsync: removeMutateAsync },
+    });
     const mockSongs = [{ id: "s1", title: "Song 1", author: "Author 1" }];
     useGetPlaylistSongs.mockReturnValue({ songs: mockSongs, isLoading: false });
 
@@ -190,9 +216,39 @@ describe("PlaylistDetailScreen", () => {
     expect(getByText("Your collection")).toBeTruthy();
     expect(mockListItem).toHaveBeenCalledWith(
       expect.objectContaining({
-        onDelete: expect.any(Function),
+        onOpenMenu: expect.any(Function),
       }),
     );
+
+    const listItemProps =
+      mockListItem.mock.calls[mockListItem.mock.calls.length - 1][0];
+    act(() => {
+      listItemProps.onOpenMenu(mockSongs[0]);
+    });
+
+    await waitFor(() => {
+      expect(mockItemOptionsSheet).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          song: mockSongs[0],
+          visible: true,
+          currentPlaylistId: "test-playlist-id",
+          onDelete: expect.any(Function),
+        }),
+      );
+    });
+
+    const sheetProps =
+      mockItemOptionsSheet.mock.calls[
+        mockItemOptionsSheet.mock.calls.length - 1
+      ][0];
+    await act(async () => {
+      sheetProps.onDelete();
+    });
+
+    expect(removeMutateAsync).toHaveBeenCalledWith({
+      songId: "s1",
+      playlistId: "test-playlist-id",
+    });
   });
 
   it("未ログイン時かつ playlist.user_id が undefined でも isOwner が false となり削除UIを露出しない", () => {
@@ -217,14 +273,15 @@ describe("PlaylistDetailScreen", () => {
 
     expect(getByText("Curated Playlist")).toBeTruthy();
     expect(queryByText("Your collection")).toBeNull();
-    expect(mockListItem).toHaveBeenCalledWith(
+    expect(mockItemOptionsSheet).toHaveBeenLastCalledWith(
       expect.objectContaining({
         onDelete: undefined,
+        currentPlaylistId: "test-playlist-id",
       }),
     );
   });
 
-  it("別ユーザーログイン時は onDelete が undefined で Curated Playlist を表示する", () => {
+  it("別ユーザーログイン時は ItemOptionsSheet の onDelete が undefined で Curated Playlist を表示する", () => {
     useAuth.mockReturnValue({ session: { user: { id: "another-user" } } });
     useGetPlaylistSongs.mockReturnValue({
       songs: [{ id: "s1", title: "Song 1", author: "Author 1" }],
@@ -234,9 +291,72 @@ describe("PlaylistDetailScreen", () => {
     const { getByText } = render(<PlaylistDetailScreen />, { wrapper });
 
     expect(getByText("Curated Playlist")).toBeTruthy();
-    expect(mockListItem).toHaveBeenCalledWith(
+    expect(mockItemOptionsSheet).toHaveBeenLastCalledWith(
       expect.objectContaining({
         onDelete: undefined,
+        currentPlaylistId: "test-playlist-id",
+      }),
+    );
+  });
+
+  it("ListHeaderComponent / ListEmptyComponent は関数ではなく React Element として渡され、更新時にヘッダーが再マウントされない", () => {
+    useGetPlaylistSongs.mockReturnValue({
+      songs: [{ id: "s1", title: "Song 1", author: "Author 1" }],
+      isLoading: false,
+    });
+
+    const { rerender, getByText } = render(<PlaylistDetailScreen />, {
+      wrapper,
+    });
+
+    const firstFlashListProps =
+      mockFlashListProps.mock.calls[mockFlashListProps.mock.calls.length - 1][0];
+    expect(React.isValidElement(firstFlashListProps.ListHeaderComponent)).toBe(
+      true,
+    );
+    expect(React.isValidElement(firstFlashListProps.ListEmptyComponent)).toBe(
+      true,
+    );
+    expect(mockPlaylistOptionsMenuMount).toHaveBeenCalledTimes(1);
+
+    // 曲数やタイトルが更新されてもヘッダー内 PlaylistOptionsMenu が再マウントされないこと
+    useGetLocalPlaylist.mockReturnValue({
+      playlist: {
+        id: "p1",
+        title: "Renamed Playlist",
+        user_id: "test-user",
+        created_at: "2024-01-01T00:00:00Z",
+      },
+      isLoading: false,
+    });
+    useGetPlaylistSongs.mockReturnValue({
+      songs: [
+        { id: "s1", title: "Song 1", author: "Author 1" },
+        { id: "s2", title: "Song 2", author: "Author 2" },
+      ],
+      isLoading: false,
+    });
+
+    rerender(<PlaylistDetailScreen />);
+
+    expect(getByText("Renamed Playlist")).toBeTruthy();
+    expect(getByText("2 tracks")).toBeTruthy();
+    expect(mockPlaylistOptionsMenuMount).toHaveBeenCalledTimes(1);
+    expect(mockPlaylistOptionsMenuRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        currentTitle: "Renamed Playlist",
+      }),
+    );
+  });
+
+  it("ヒーロー画像に recyclingKey / cachePolicy='memory-disk' / priority='high' が設定されている", () => {
+    render(<PlaylistDetailScreen />, { wrapper });
+
+    expect(mockImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recyclingKey: "p1",
+        cachePolicy: "memory-disk",
+        priority: "high",
       }),
     );
   });

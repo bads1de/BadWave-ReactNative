@@ -10,7 +10,13 @@ import {
   Alert,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { Palette, RefreshCw, HardDrive, LogOut } from "lucide-react-native";
+import {
+  Palette,
+  RefreshCw,
+  HardDrive,
+  LogOut,
+  User,
+} from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Image as ExpoImage } from "expo-image";
 import Constants from "expo-constants";
@@ -31,9 +37,6 @@ import { ROUTES } from "@/constants";
 import { moderateScale } from "react-native-size-matters";
 import { useContentBottomPadding } from "@/hooks/common/useContentBottomPadding";
 import { AUTH_ERRORS } from "@/constants/errorMessages";
-
-/** アバター画像が未設定のユーザー用プレースホルダー */
-const PLACEHOLDER_AVATAR_URL = "https://via.placeholder.com/150";
 
 /**
  * @file (tabs)/account.tsx
@@ -64,6 +67,12 @@ export default function AccountScreen() {
   } = useStorageInfo();
 
   const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
+
+  const avatarUrl = user?.avatar_url?.trim();
+  const trimmedFullName = user?.full_name?.trim();
+  const avatarInitial = trimmedFullName
+    ? Array.from(trimmedFullName)[0]?.toUpperCase()
+    : undefined;
 
   const handleLogout = async () => {
     try {
@@ -100,14 +109,43 @@ export default function AccountScreen() {
         {/* プロフィールセクション */}
         <View style={styles.profileSection}>
           <View style={styles.avatarContainer}>
-            <ExpoImage
-              source={{
-                uri: user?.avatar_url || PLACEHOLDER_AVATAR_URL,
-              }}
-              style={[styles.avatar, { borderColor: colors.text }]}
-              contentFit="cover"
-              transition={200}
-            />
+            {avatarUrl ? (
+              <ExpoImage
+                source={{ uri: avatarUrl }}
+                style={[styles.avatar, { borderColor: colors.text }]}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                recyclingKey={avatarUrl}
+                transition={200}
+                testID="account-avatar-image"
+              />
+            ) : (
+              <View
+                style={[
+                  styles.avatar,
+                  styles.avatarPlaceholder,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.text,
+                  },
+                ]}
+                testID="account-avatar-placeholder"
+              >
+                {avatarInitial ? (
+                  <Text style={[styles.avatarInitial, { color: colors.text }]}>
+                    {avatarInitial}
+                  </Text>
+                ) : (
+                  <View testID="account-avatar-fallback-icon">
+                    <User
+                      size={moderateScale(48)}
+                      color={colors.text}
+                      strokeWidth={1.5}
+                    />
+                  </View>
+                )}
+              </View>
+            )}
           </View>
           <Text style={[styles.userName, { color: colors.text }]}>
             {user?.full_name || "Guest User"}
@@ -348,6 +386,14 @@ const styles = StyleSheet.create({
     height: moderateScale(120),
     borderRadius: moderateScale(60),
     borderWidth: 2,
+  },
+  avatarPlaceholder: {
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  avatarInitial: {
+    fontSize: moderateScale(44),
+    fontFamily: FONTS.title,
   },
   userName: {
     fontSize: 28,

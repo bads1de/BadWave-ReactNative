@@ -58,10 +58,20 @@ jest.mock("@/hooks/data/useGetLocalSongById", () => ({
   })),
 }));
 jest.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
-jest.mock("expo-image", () => ({
-  Image: "Image",
-  ImageBackground: "ImageBackground",
-}));
+jest.mock("expo-image", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  return {
+    Image: (props: any) =>
+      React.createElement(View, { testID: "expo-image", ...props }),
+    ImageBackground: ({ children, ...props }: any) =>
+      React.createElement(
+        View,
+        { testID: "image-background", ...props },
+        children,
+      ),
+  };
+});
 jest.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: "SafeAreaView",
@@ -202,5 +212,34 @@ describe("SongDetailScreen", () => {
     expect(mockLyric).toHaveBeenCalledWith(
       expect.objectContaining({ isCurrentTrack: false }),
     );
+  });
+
+  it("ヒーロー expo-image に recyclingKey・cachePolicy='memory-disk'・priority='high' を設定する", () => {
+    const mockSong = {
+      id: "test-song-id",
+      user_id: "user-1",
+      title: "Test Song",
+      author: "Test Artist",
+      image_path: "https://example.com/img.jpg",
+      song_path: "https://example.com/song.mp3",
+      lyrics: "Line 1\nLine 2",
+      genre: "Pop",
+      count: "10",
+      like_count: "5",
+      created_at: "2024-01-01T00:00:00Z",
+    };
+    useGetLocalSongById.mockReturnValue({
+      data: mockSong,
+      isLoading: false,
+      error: null,
+    });
+
+    const { getByTestId } = render(<SongDetailScreen />, { wrapper });
+    const heroImage = getByTestId("expo-image");
+
+    expect(heroImage.props.source).toEqual({ uri: mockSong.image_path });
+    expect(heroImage.props.recyclingKey).toBe(mockSong.id);
+    expect(heroImage.props.cachePolicy).toBe("memory-disk");
+    expect(heroImage.props.priority).toBe("high");
   });
 });

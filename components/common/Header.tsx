@@ -45,6 +45,8 @@ function Header() {
             source={{ uri: user?.avatar_url }}
             style={styles.userIcon}
             contentFit="cover"
+            cachePolicy="memory-disk"
+            recyclingKey={user?.avatar_url || user?.id || session?.user?.id}
           />
         </TouchableOpacity>
       ) : (

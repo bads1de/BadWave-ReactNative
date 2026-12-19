@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useCallback, useMemo } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { FlashList } from "@shopify/flash-list";
@@ -27,36 +27,6 @@ function LibraryLikedSectionInner({
   const colors = useThemeStore((state) => state.colors);
   const bottomPadding = useContentBottomPadding();
   const { togglePlayPause } = usePlayControls(songs, "liked");
-  const [isScrolling, setIsScrolling] = useState(false);
-  const marqueeResumeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
-
-  const clearMarqueeResumeTimeout = useCallback(() => {
-    if (marqueeResumeTimeoutRef.current) {
-      clearTimeout(marqueeResumeTimeoutRef.current);
-      marqueeResumeTimeoutRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      clearMarqueeResumeTimeout();
-    };
-  }, [clearMarqueeResumeTimeout]);
-
-  const handleLikedListScrollStart = useCallback(() => {
-    clearMarqueeResumeTimeout();
-    setIsScrolling(true);
-  }, [clearMarqueeResumeTimeout]);
-
-  const handleLikedListScrollStop = useCallback(() => {
-    clearMarqueeResumeTimeout();
-    marqueeResumeTimeoutRef.current = setTimeout(() => {
-      setIsScrolling(false);
-      marqueeResumeTimeoutRef.current = null;
-    }, 350);
-  }, [clearMarqueeResumeTimeout]);
 
   const handleSongPress = useStableCallback(async (songId: string) => {
     const song = songs.find((item) => item.id === songId);
@@ -73,10 +43,9 @@ function LibraryLikedSectionInner({
         onOpenMenu={onOpenSongOptions}
         dynamicSize
         isOnline={isOnline}
-        pauseTitleAnimation={isScrolling}
       />
     ),
-    [handleSongPress, isOnline, isScrolling, onOpenSongOptions],
+    [handleSongPress, isOnline, onOpenSongOptions],
   );
 
   const keyExtractor = useCallback((item: Song) => item.id, []);
@@ -127,10 +96,6 @@ function LibraryLikedSectionInner({
         numColumns={2}
         contentContainerStyle={listContentStyle}
         showsVerticalScrollIndicator={false}
-        onScrollBeginDrag={handleLikedListScrollStart}
-        onMomentumScrollBegin={handleLikedListScrollStart}
-        onScrollEndDrag={handleLikedListScrollStop}
-        onMomentumScrollEnd={handleLikedListScrollStop}
       />
     </View>
   );

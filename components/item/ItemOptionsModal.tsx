@@ -193,6 +193,8 @@ function ItemOptionsModal({
           source={{ uri: song.image_path }}
           style={styles.headerImage}
           contentFit="cover"
+          cachePolicy="memory-disk"
+          recyclingKey={String(song.id)}
         />
         <View style={styles.headerInfo}>
           <Text
