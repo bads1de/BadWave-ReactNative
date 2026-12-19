@@ -1,9 +1,9 @@
 # 追加最適化監査レポート・実行計画（badwave-mobile）
 
 - 作成日: 2026-12-19
-- 最終更新: 2026-12-19（Stage 1 完了記録を反映）
+- 最終更新: 2026-12-19（Stage 1・Stage 2-A 完了記録を反映）
 - 対象リポジトリ: `badwave-mobile`（Expo SDK 57 / React Native 0.86.3）
-- 進捗状況: **Stage 1 完了** / Stage 2〜4 未着手
+- 進捗状況: **Stage 1・Stage 2-A 完了** / Stage 2-B・Stage 3・Stage 4 未着手
 - 前提:
   - **Phase A（JS・アセット中心 / ネイティブ再ビルド不要）は完了済み**
   - **Phase B（[`docs/phase-b-optimization-plan.md`](./phase-b-optimization-plan.md) — 未使用依存整理・Gradle / R8・Prebuild 再生成）は計画済み**
@@ -551,13 +551,13 @@
 - [x] **T3-4**: `useSyncTrendSongs` `order` 重複バグ修正・`useGetPublicPlaylists` キー分離（`list`/`detail`）＆非公開更新時過剰無効化修正（公開時の `detail` 無効化・削除対応含む）・`clearQueryCache` MMKV 削除・`query-persistence-manager.ts` 削除
 - [x] **T1-14**: React Compiler サイレント bailout 17 ファイル＋現行 ESLint エラー `usePlayHistory.ts` 1 件＝計 18 ファイル修正（`SongItem`, `PlaylistItem`, `playlist/[playlistId]` 未ログイン削除 UI バグ同時修正, `NetworkStatusBar` 初回アニメーション破損バグ同時修正, `usePlayHistory` ESLint 修正等）＋`.eslintrc.js` ルール復帰（`refs`: 既定 `"error"`、`immutability`/`set-state-in-effect`: `"warn"`）
 
-### Stage 2: UI・メディアの体感レスポンス＆バッテリー劇的改善（2〜3 PR）
+### Stage 2: UI・メディアの体感レスポンス＆バッテリー劇的改善（Stage 2-A 完了: 2026-12-19 / Stage 2-B 未着手）
 
-- [ ] **T1-5**: `SongItem` の `<MarqueeText>` 脱却（または `useIsFocused` + `stop()`）＋`LibraryLikedSection` スクロール強制再マウント撤廃
-- [ ] **T1-7 + T2-9**: `PlaylistDetailScreen` `ListHeaderComponent` / `ListEmptyComponent` Element 化（**`RenamePlaylistModal` 同期修正を必ず同時実施**）・`PlaylistItem` 空画像不可視バグ修正・`ListItem` シート親ホイスト・`expo-image` `recyclingKey`/`memory-disk`/`priority` 統一・`via.placeholder.com` 廃止
-- [ ] **T1-8 + T2-8**: 共通 `usePlaybackProgress` 導入（一時停止・BG・非再生曲ポーリング撤廃＋歌詞二分探索）＋**`spotlights.tsx` `useFocusEffect` 化を先行実施した上で** `<Tabs freezeOnBlur: true>` 導入
-- [ ] **T1-9 + T1-10 + T2-11**: `OnRepeatPlayerItem` `memo` 修正＆`useOnRepeatPlayer` プレイヤー最小化・BG 音声停止・`sourceLoad` 化＋`Player` `VideoBackground` 停止・`keepScreenOnWhilePlaying = false` ＋`SpotlightList` バッファ・キャッシュ・音声衝突・`visibleIndex` 修正＋`PlayerService` ネイティブキャッシュ・次曲先読み
-- [ ] **T2-10 + T3-3**: `SkeletonBox` アニメーション親集約（`cancelAnimation` 付与）・非表示モーダル／`BottomSheet` 遅延マウント
+- [x] **T1-5**（Stage 2-A 完了）: `SongItem` の `<MarqueeText>` 脱却（`<Text numberOfLines={1} ellipsizeMode="tail">` 統一＋`MarqueeText` 非アニメ分岐 `numberOfLines={1}` 追加）＋`LibraryLikedSection` スクロール強制再マウント撤廃
+- [x] **T1-7 + T2-9**（Stage 2-A 完了）: `PlaylistDetailScreen` `ListHeaderComponent` / `ListEmptyComponent` Element 化（**`RenamePlaylistModal` 同期修正を同時実施**）・`PlaylistItem` 空画像不可視バグ修正＆親から幅渡し・`ListItem` シート親ホイスト・`expo-image` `recyclingKey`/`memory-disk`/`priority` 統一・`via.placeholder.com` 廃止
+- [ ] **T1-8 + T2-8**（Stage 2-B）: 共通 `usePlaybackProgress` 導入（一時停止・BG・非再生曲ポーリング撤廃＋歌詞二分探索）＋**`spotlights.tsx` `useFocusEffect` 化を先行実施した上で** `<Tabs freezeOnBlur: true>` 導入
+- [ ] **T1-9 + T1-10 + T2-11**（Stage 2-B）: `OnRepeatPlayerItem` `memo` 修正＆`useOnRepeatPlayer` プレイヤー最小化・BG 音声停止・`sourceLoad` 化＋`Player` `VideoBackground` 停止・`keepScreenOnWhilePlaying = false` ＋`SpotlightList` バッファ・キャッシュ・音声衝突・`visibleIndex` 修正＋`PlayerService` ネイティブキャッシュ・次曲先読み
+- [x] **T2-10 + T3-3**（Stage 2-A 完了）: `SkeletonBox` アニメーション親集約（`SkeletonGroup`＋`cancelAnimation` 付与）・非表示モーダル／`BottomSheet` 遅延マウント
 
 ### Stage 3: データ層・SQLite・同期・オフライン DL の構造改善（2〜3 PR）
 
@@ -592,13 +592,14 @@
 - [x] オフライン復帰起動時（保留ミューテーションあり）にローカル SQLite 読み込みがブロックされない
 - [x] 曲切替時にホーム・検索・アカウント・ライブラリ画面の不要な再レンダリングが起きない
 
-### Stage 2 完了時
+### Stage 2 完了時（Stage 2-A 該当項目は単体・静的検証済み / Stage 2-B 未着手）
 
-- [ ] 再生一時停止中・バックグラウンド遷移中・非再生曲の楽曲詳細画面で `TrackPlayer.getProgress()` ポーリングが完全停止し、一時停止中のシークバー／歌詞タップで表示が即座に追従する
-- [ ] OnRepeat の前後スワイプでプリロードが機能し、バックグラウンド遷移時に音声が確実に停止する
-- [ ] フルプレイヤー一時停止中・OnRepeat 表示中に背面 `VideoBackground` が停止し、一時停止放置で端末画面が正常に消灯する
-- [ ] Spotlights タブ入退出でメイン音楽が一時停止し、離脱時にヘッダー・ミニプレイヤーが確実に復帰する（`freezeOnBlur: true` 下で検証）
-- [ ] 画像未設定のプレイリストが `PlaylistItem` で正常に表示され、`PlaylistDetailScreen` のリネーム・曲削除時にモーダル強制閉鎖や古いタイトル残留が起きない
+- [ ] **Stage 2-B**: 再生一時停止中・バックグラウンド遷移中・非再生曲の楽曲詳細画面で `TrackPlayer.getProgress()` ポーリングが完全停止し、一時停止中のシークバー／歌詞タップで表示が即座に追従する
+- [ ] **Stage 2-B**: OnRepeat の前後スワイプでプリロードが機能し、バックグラウンド遷移時に音声が確実に停止する
+- [ ] **Stage 2-B**: フルプレイヤー一時停止中・OnRepeat 表示中に背面 `VideoBackground` が停止し、一時停止放置で端末画面が正常に消灯する
+- [ ] **Stage 2-B**: Spotlights タブ入退出でメイン音楽が一時停止し、離脱時にヘッダー・ミニプレイヤーが確実に復帰する（`freezeOnBlur: true` 下で検証）
+- [x] **Stage 2-A（実装・単体テスト検証済み）**: 画像未設定のプレイリストが `PlaylistItem` で正常に表示され、`PlaylistDetailScreen` のリネーム・曲削除時にモーダル強制閉鎖や古いタイトル残留が起きない
+- [x] **Stage 2-A（実装・単体テスト検証済み）**: `SongItem` の常時マーキー撤去・`LibraryLikedSection` スクロール強制再マウント撤廃、`SkeletonGroup` による 5 スケルトンのアニメーション親 1 本集約、および `BottomSheet` / 非表示モーダルの遅延マウント（閉じアニメーション連打耐性含む）が正常動作する
 
 ### Stage 3 完了時
 
@@ -642,3 +643,28 @@
 | Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx` / `npm run lint`) | **PASS（0 errors, 8 warnings）** | 警告内訳: Phase B 削除予定の未使用 `components/item/GenreCard.tsx:101-103,108-110` の `react-hooks/immutability` 6 件（アクティブファイルは 0 件）、`components/player/NextSong.tsx:98`・`components/playlist/AddPlaylist.tsx:31` の `react-hooks/set-state-in-effect` 各 1 件（`NextSong.tsx` は Stage 3 T2-4 の `useQueueStore` 移行時に解消予定） |
 | React Compiler 全走査 (`babel-plugin-react-compiler@1.0.0`) | **PASS（アクティブ `CompileError` 0 件）** | `app/`・`components/`・`hooks/`・`providers/` 全 134 ファイル走査で **121 ファイル `CompileSuccess`**。Stage 1 対象 18 ファイル（サイレント bailout 17＋`usePlayHistory.ts` 1）は全件 `CompileSuccess`（残存エラーは未使用 `GenreCard.tsx` のみ） |
 | 単体テスト (`npm test -- --watchAll=false`) | **PASS（176/176 suites）** | 最終実測 `1215 passed, 2 skipped, 1217 total`（新規追加: `useContentBottomPadding.test.ts`, `useUser.test.tsx`、および `useMutatePlaylist.test.tsx`・`QueryProvider.test.tsx` へのレビュー指摘境界ケース追加） |
+
+---
+
+## Stage 2-A 実施記録（2026-12-19 完了）
+
+### 変更サマリー
+
+| 項目 | 主な変更ファイル・実施内容 |
+| --- | --- |
+| **T1-5** | `components/item/SongItem.tsx`（`<MarqueeText>` を撤去し標準 `<Text numberOfLines={1} ellipsizeMode="tail">` へ統一、未使用となった `pauseTitleAnimation` prop を整理）、`components/common/MarqueeText.tsx`（非アニメ分岐 `<Text>` へ `numberOfLines={1} ellipsizeMode="tail"` を追加）、`components/library/LibraryLikedSection.tsx`（`isScrolling` state・350ms タイマー・スクロールハンドラ 4 種を撤去しスクロール時の強制再マウントを排除）、`__tests__/performance/optimization-benchmarks.test.tsx`（`SongItem` レンダー計測を廃止済み `MarqueeText` モックから `useRouter` モックへ更新） |
+| **T1-7** | `app/(tabs)/playlist/[playlistId].tsx`（`ListHeaderComponent` / `ListEmptyComponent` をトップレベル `PlaylistDetailHeader` / `PlaylistDetailEmpty` の React Element 渡しへ変更し強制再マウントを解消）、`components/playlist/RenamePlaylistModal.tsx`（`visible` 時のみ `<RenamePlaylistForm key={initialTitle} />` をマウントし、`set-state-in-effect` なしで最新タイトル同期を実現） |
+| **T2-9** | `components/item/PlaylistItem.tsx`（`isImageLoaded` / `opacity` 二重フェードを廃止しネイティブ `transition` へ一本化して**空画像・読込失敗時のカード永久不可視バグを解消**、optional `width` 追加＋親からの幅渡しでセル毎の `useWindowDimensions` 購読を排除）、`app/(tabs)/search.tsx`・`components/library/LibraryPlaylistsSection.tsx`（親で 1 回のみカード幅算出）、`components/item/ListItem.tsx`（optional `onOpenMenu` 追加＋未指定時後方互換フォールバック）、`app/(tabs)/search.tsx`・`app/(tabs)/genre/[genre].tsx`・`app/(tabs)/playlist/[playlistId].tsx`（`ItemOptionsSheet` を各画面に 1 つずつホイスト、`isOwner`/`onDelete`/`currentPlaylistId` 整合維持）、`components/board/HeroBoard.tsx`・`app/(tabs)/playlist/[playlistId].tsx`・`app/(tabs)/song/[songId].tsx`・`components/item/ItemOptionsModal.tsx`・`components/playlist/PlaylistOptionsSheet.tsx`・`components/common/Header.tsx`（`cachePolicy="memory-disk"` / `recyclingKey` / ヒーロー `priority="high"` 統一）、`app/(tabs)/account.tsx`（`https://via.placeholder.com/150` を完全廃止しローカルのイニシャル／`User` アイコン View へ置換） |
+| **T2-10** | `components/common/SkeletonBox.tsx`（Context ベースの `SkeletonGroup` と共通 `useShimmerAnimation()`＋`cancelAnimation` クリーンアップを実装し、単体利用時は `StandaloneSkeletonBox` で後方互換フォールバック）、`HomeSkeleton.tsx`（16→1 本）・`GridSkeleton.tsx`（20→1 本）・`SongDetailSkeleton.tsx`（22→1 本）・`PlaylistDetailSkeleton.tsx`（28→1 本）・`ListSkeleton.tsx`（最大 30→1 本）を `<SkeletonGroup>` でラップ |
+| **T3-3** | `components/common/BottomSheet.tsx`（初回 `visible={false}` で `null` を返す遅延マウント化、閉じアニメーション中の連打再オープンは `cancelAnimation` + `finished === true` ガード＋レンダー中 `isRendered` 同期で安全保護、`animated={false}` もタイマー cleanup 付きで安全アンマウント）、`components/playlist/PlaylistOptionsMenu.tsx`（`BulkDownloadModal` / `RenamePlaylistModal` / `CustomAlertDialog` を各表示フラグで遅延マウント）、`components/playlist/CreatePlaylist.tsx`（`CreatePlaylistSheetContent` 切り出しで非表示時の `TextInput autoFocus` 常駐を排除）、`components/download/BulkDownloadButton.tsx`（`BulkDownloadModal` を `modalVisible` 時のみ遅延マウント） |
+
+### 実測検証結果（Stage 2-A 全体検証）
+
+| 検証項目 | 結果 | 詳細・内訳 |
+| --- | --- | --- |
+| 型チェック (`npx tsc --noEmit`) | **PASS（0 errors）** | 型エラー 0 件 |
+| Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx`) | **PASS（0 errors, 8 warnings）** | Stage 1 時点の既存 8 件から**新規警告 0 件**（内訳: 未使用 `components/item/GenreCard.tsx` の `react-hooks/immutability` 6 件、`components/player/NextSong.tsx:98`・`components/playlist/AddPlaylist.tsx:31` の `react-hooks/set-state-in-effect` 各 1 件） |
+| React Compiler 全走査 (`babel-plugin-react-compiler@1.0.0`) | **PASS（アクティブ `CompileError` 0 件）** | `app/`・`components/`・`hooks/`・`providers/` 全 134 ファイル走査で **121 ファイル `CompileSuccess`**（残存は Phase B 削除予定の未使用 `GenreCard.tsx` のみ） |
+| 単体テスト (`npm test -- --watchAll=false`) | **PASS（180/180 suites）** | 最終実測 `1267 passed, 2 skipped, 1269 total`（新規追加 4 スイート: `RenamePlaylistModal.test.tsx`, `ItemOptionsModal.test.tsx`, `PlaylistOptionsSheet.test.tsx`, `BottomSheet.test.tsx`、`optimization-benchmarks.test.tsx` 含む全スイート通過） |
+
+> 補足（レビュー時の既存コード気づき・非ブロッカー）: `components/playlist/PlaylistOptionsMenu.tsx:41` に既存の `const isOwner = session?.user.id === userId;` が残存しているため（`playlist/[playlistId].tsx` 側では Stage 1 で修正済み）、今後の整理時に `Boolean(session?.user?.id && userId && session.user.id === userId)` へ揃えると未ログイン時の防御がさらに堅牢になる。
