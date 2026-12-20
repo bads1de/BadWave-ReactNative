@@ -1,7 +1,13 @@
-import { eq, and, notInArray, sql } from "drizzle-orm";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import { supabase } from "@/lib/supabase";
 import { db } from "@/lib/db/client";
 import { likedSongs } from "@/lib/db/schema";
+import {
+  chunkArray,
+  getStaleIds,
+  LIKED_SONG_UPSERT_CHUNK_SIZE,
+  DELETE_ID_CHUNK_SIZE,
+} from "@/lib/db/batchUtils";
 import { CACHED_QUERIES, SUPABASE_TABLES } from "@/constants";
 import { runQuery } from "@/lib/utils/supabaseQuery";
 import { useSyncBase } from "./useSyncBase";
@@ -33,40 +39,57 @@ export function useSyncLikedSongs(userId?: string) {
       }
 
       if (remoteLikes.length === 0) {
-        await db.transaction(async (tx) => {
-          await tx.delete(likedSongs).where(eq(likedSongs.userId, userId));
+        db.transaction((tx) => {
+          tx.delete(likedSongs).where(eq(likedSongs.userId, userId)).run();
         });
         return { synced: 0 };
       }
 
-      await db.transaction(async (tx) => {
-        const valuesToInsert = remoteLikes.map((like) => ({
-          userId,
-          songId: like.song_id,
-          likedAt: like.created_at ?? new Date().toISOString(),
-        }));
+      const now = new Date().toISOString();
+      const valuesToInsert = remoteLikes.map((like) => ({
+        userId,
+        songId: like.song_id,
+        likedAt: like.created_at ?? now,
+      }));
+      const remoteSongIds = remoteLikes.map((like) => like.song_id);
 
-        if (valuesToInsert.length > 0) {
-          await tx
-            .insert(likedSongs)
-            .values(valuesToInsert)
+      db.transaction((tx) => {
+        const existingRows = tx
+          .select({ songId: likedSongs.songId })
+          .from(likedSongs)
+          .where(eq(likedSongs.userId, userId))
+          .all();
+
+        for (const chunk of chunkArray(
+          valuesToInsert,
+          LIKED_SONG_UPSERT_CHUNK_SIZE
+        )) {
+          tx.insert(likedSongs)
+            .values(chunk)
             .onConflictDoUpdate({
               target: [likedSongs.userId, likedSongs.songId],
               set: {
                 likedAt: sql`excluded.liked_at`,
               },
-            });
+            })
+            .run();
         }
 
-        const remoteSongIds = remoteLikes.map((like) => like.song_id);
-        await tx
-          .delete(likedSongs)
-          .where(
-            and(
-              eq(likedSongs.userId, userId),
-              notInArray(likedSongs.songId, remoteSongIds),
-            ),
-          );
+        const staleSongIds = getStaleIds(
+          existingRows.map((row) => row.songId),
+          remoteSongIds
+        );
+
+        for (const idChunk of chunkArray(staleSongIds, DELETE_ID_CHUNK_SIZE)) {
+          tx.delete(likedSongs)
+            .where(
+              and(
+                eq(likedSongs.userId, userId),
+                inArray(likedSongs.songId, idChunk)
+              )
+            )
+            .run();
+        }
       });
 
       return { synced: remoteLikes.length };

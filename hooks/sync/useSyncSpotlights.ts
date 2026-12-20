@@ -2,6 +2,11 @@ import { sql } from "drizzle-orm";
 import { supabase } from "@/lib/supabase";
 import { db } from "@/lib/db/client";
 import { spotlights } from "@/lib/db/schema";
+import {
+  chunkArray,
+  SPOTLIGHT_UPSERT_CHUNK_SIZE,
+  yieldToEventLoop,
+} from "@/lib/db/batchUtils";
 import { CACHED_QUERIES, SUPABASE_TABLES } from "@/constants";
 import { runQuery } from "@/lib/utils/supabaseQuery";
 import { useSyncBase } from "./useSyncBase";
@@ -40,11 +45,11 @@ export function useSyncSpotlights() {
         originalThumbnailPath: spot.thumbnail_path,
         createdAt: spot.created_at,
       }));
+      const chunks = chunkArray(valuesToInsert, SPOTLIGHT_UPSERT_CHUNK_SIZE);
 
-      if (valuesToInsert.length > 0) {
-        await db
-          .insert(spotlights)
-          .values(valuesToInsert)
+      for (let i = 0; i < chunks.length; i++) {
+        db.insert(spotlights)
+          .values(chunks[i])
           .onConflictDoUpdate({
             target: spotlights.id,
             set: {
@@ -55,7 +60,12 @@ export function useSyncSpotlights() {
               originalVideoPath: sql`excluded.original_video_path`,
               originalThumbnailPath: sql`excluded.original_thumbnail_path`,
             },
-          });
+          })
+          .run();
+
+        if (i < chunks.length - 1) {
+          await yieldToEventLoop();
+        }
       }
 
       return { synced: remoteSpotlights.length };

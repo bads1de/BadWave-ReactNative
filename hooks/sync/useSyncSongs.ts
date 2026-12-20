@@ -2,6 +2,11 @@ import { sql } from "drizzle-orm";
 import { supabase } from "@/lib/supabase";
 import { db } from "@/lib/db/client";
 import { songs } from "@/lib/db/schema";
+import {
+  chunkArray,
+  SONG_UPSERT_CHUNK_SIZE,
+  yieldToEventLoop,
+} from "@/lib/db/batchUtils";
 import { CACHED_QUERIES, SUPABASE_TABLES } from "@/constants";
 import { runQuery } from "@/lib/utils/supabaseQuery";
 import { mapSongToRow } from "@/lib/utils/songMapper";
@@ -33,13 +38,13 @@ export function useSyncSongs() {
         return { synced: 0 };
       }
 
-      // SQLite に Upsert (Batch)
+      // SQLite にチャンク分割して Upsert（バインド変数上限超過・長時間ブロック防止）
       const valuesToInsert = remoteSongs.map(mapSongToRow);
+      const chunks = chunkArray(valuesToInsert, SONG_UPSERT_CHUNK_SIZE);
 
-      if (valuesToInsert.length > 0) {
-        await db
-          .insert(songs)
-          .values(valuesToInsert)
+      for (let i = 0; i < chunks.length; i++) {
+        db.insert(songs)
+          .values(chunks[i])
           .onConflictDoUpdate({
             target: songs.id,
             set: {
@@ -54,7 +59,12 @@ export function useSyncSongs() {
               playCount: sql`excluded.play_count`,
               likeCount: sql`excluded.like_count`,
             },
-          });
+          })
+          .run();
+
+        if (i < chunks.length - 1) {
+          await yieldToEventLoop();
+        }
       }
 
       return { synced: remoteSongs.length };

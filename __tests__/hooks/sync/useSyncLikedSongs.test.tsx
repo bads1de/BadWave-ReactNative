@@ -1,7 +1,21 @@
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
+import { inArray, notInArray } from "drizzle-orm";
 import { useSyncLikedSongs } from "@/hooks/sync/useSyncLikedSongs";
+import {
+  LIKED_SONG_UPSERT_CHUNK_SIZE,
+  DELETE_ID_CHUNK_SIZE,
+} from "@/lib/db/batchUtils";
+
+jest.mock("drizzle-orm", () => {
+  const actual = jest.requireActual("drizzle-orm");
+  return {
+    ...actual,
+    inArray: jest.fn(actual.inArray),
+    notInArray: jest.fn(actual.notInArray),
+  };
+});
 
 // モック
 jest.mock("@/lib/supabase", () => ({
@@ -14,6 +28,7 @@ jest.mock("@/lib/db/client", () => ({
   db: {
     delete: jest.fn(),
     insert: jest.fn(),
+    select: jest.fn(),
     transaction: jest.fn(),
   },
 }));
@@ -42,9 +57,78 @@ const createWrapper = () => {
   );
 };
 
+function createSyncTransactionMock(tx: Record<string, unknown>) {
+  return jest.fn((callback: (t: Record<string, unknown>) => unknown) => {
+    const result = callback(tx);
+    if (
+      result !== null &&
+      typeof result === "object" &&
+      "then" in result &&
+      typeof (result as PromiseLike<unknown>).then === "function"
+    ) {
+      throw new Error("async transaction callback is not allowed");
+    }
+    return result;
+  });
+}
+
+function createTxMocks(existingSongIds: string[] = []) {
+  const mockSelectAll = jest.fn(() =>
+    existingSongIds.map((songId) => ({ songId }))
+  );
+  const mockSelectWhere = jest.fn(() => ({ all: mockSelectAll }));
+  const mockSelectFrom = jest.fn(() => ({ where: mockSelectWhere }));
+  const mockSelect = jest.fn(() => ({ from: mockSelectFrom }));
+
+  const mockInsertRun = jest.fn(() => ({ changes: 1, lastInsertRowId: 0 }));
+  const mockOnConflictDoUpdate = jest.fn(() => ({ run: mockInsertRun }));
+  const mockValues = jest.fn(() => ({
+    onConflictDoUpdate: mockOnConflictDoUpdate,
+  }));
+  const mockInsert = jest.fn(() => ({ values: mockValues }));
+
+  const mockDeleteRun = jest.fn(() => ({ changes: 1, lastInsertRowId: 0 }));
+  const mockDeleteWhere = jest.fn(() => ({ run: mockDeleteRun }));
+  const mockDelete = jest.fn(() => ({ where: mockDeleteWhere }));
+
+  return {
+    tx: {
+      select: mockSelect,
+      insert: mockInsert,
+      delete: mockDelete,
+    },
+    mockSelect,
+    mockSelectAll,
+    mockInsert,
+    mockValues,
+    mockOnConflictDoUpdate,
+    mockInsertRun,
+    mockDelete,
+    mockDeleteWhere,
+    mockDeleteRun,
+  };
+}
+
+function mockRemoteLikesResponse(
+  likes: { song_id: string; created_at: string }[]
+) {
+  supabase.from = jest.fn().mockReturnValue({
+    select: jest.fn().mockReturnValue({
+      eq: jest.fn().mockResolvedValue({
+        data: likes,
+        error: null,
+      }),
+    }),
+  });
+}
+
 describe("useSyncLikedSongs", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   it("should not sync when userId is undefined", async () => {
@@ -57,26 +141,11 @@ describe("useSyncLikedSongs", () => {
     expect(supabase.from).not.toHaveBeenCalled();
   });
 
-  it("should handle empty remote data", async () => {
-    const mockFrom = jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        eq: jest.fn().mockResolvedValue({
-          data: [],
-          error: null,
-        }),
-      }),
-    });
-    supabase.from = mockFrom;
+  it("should handle empty remote data with synchronous transaction and .run()", async () => {
+    mockRemoteLikesResponse([]);
 
-    const mockTransaction = jest.fn().mockImplementation(async (callback) => {
-      const tx = {
-        delete: jest.fn().mockReturnValue({
-          where: jest.fn().mockResolvedValue(undefined),
-        }),
-      };
-      await callback(tx);
-    });
-    db.transaction = mockTransaction;
+    const mocks = createTxMocks();
+    db.transaction = createSyncTransactionMock(mocks.tx);
 
     const { result } = renderHook(() => useSyncLikedSongs("user-123"), {
       wrapper: createWrapper(),
@@ -91,42 +160,20 @@ describe("useSyncLikedSongs", () => {
     });
 
     expect(result.current.syncedCount).toBe(0);
-    expect(mockTransaction).toHaveBeenCalled();
+    expect(db.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.mockDelete).toHaveBeenCalledTimes(1);
+    expect(mocks.mockDeleteRun).toHaveBeenCalledTimes(1);
   });
 
-  it("should sync remote data using transaction and upsert", async () => {
+  it("should sync remote data using synchronous transaction, chunked upsert, and inArray diff delete", async () => {
     const mockRemoteLikes = [
       { song_id: "song-1", created_at: "2024-01-01T00:00:00Z" },
       { song_id: "song-2", created_at: "2024-01-02T00:00:00Z" },
     ];
+    mockRemoteLikesResponse(mockRemoteLikes);
 
-    const mockFrom = jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        eq: jest.fn().mockResolvedValue({
-          data: mockRemoteLikes,
-          error: null,
-        }),
-      }),
-    });
-    supabase.from = mockFrom;
-
-    const mockInsert = jest.fn().mockReturnValue({
-      values: jest.fn().mockReturnValue({
-        onConflictDoUpdate: jest.fn().mockResolvedValue(undefined),
-      }),
-    });
-    const mockDelete = jest.fn().mockReturnValue({
-      where: jest.fn().mockResolvedValue(undefined),
-    });
-
-    const mockTransaction = jest.fn().mockImplementation(async (callback) => {
-      const tx = {
-        insert: mockInsert,
-        delete: mockDelete,
-      };
-      await callback(tx);
-    });
-    db.transaction = mockTransaction;
+    const mocks = createTxMocks(["song-1", "song-stale-1", "song-stale-2"]);
+    db.transaction = createSyncTransactionMock(mocks.tx);
 
     const { result } = renderHook(() => useSyncLikedSongs("user-123"), {
       wrapper: createWrapper(),
@@ -140,20 +187,114 @@ describe("useSyncLikedSongs", () => {
       expect(result.current.isSyncing).toBe(false);
     });
 
-    // トランザクションが使用されたことを確認
-    expect(mockTransaction).toHaveBeenCalled();
-
-    // Upsertが一括で呼ばれたことを確認 (修正後: toHaveBeenCalledTimes(1))
-    expect(mockInsert).toHaveBeenCalledTimes(1);
-
-    // 差分削除が呼ばれたことを確認
-    expect(mockDelete).toHaveBeenCalled();
-
+    expect(db.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.mockSelectAll).toHaveBeenCalledTimes(1);
+    expect(mocks.mockInsert).toHaveBeenCalledTimes(1);
+    expect(mocks.mockInsertRun).toHaveBeenCalledTimes(1);
+    expect(mocks.mockDelete).toHaveBeenCalledTimes(1);
+    expect(mocks.mockDeleteRun).toHaveBeenCalledTimes(1);
+    expect(notInArray).not.toHaveBeenCalled();
+    expect(inArray).toHaveBeenCalledWith("songId", [
+      "song-stale-1",
+      "song-stale-2",
+    ]);
     expect(result.current.syncedCount).toBe(2);
   });
 
+  it("ローカルに削除対象がない場合は delete を呼ばない", async () => {
+    mockRemoteLikesResponse([
+      { song_id: "song-1", created_at: "2024-01-01T00:00:00Z" },
+    ]);
+
+    const mocks = createTxMocks([]);
+    db.transaction = createSyncTransactionMock(mocks.tx);
+
+    const { result } = renderHook(() => useSyncLikedSongs("user-123"), {
+      wrapper: createWrapper(),
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isSyncing).toBe(false);
+    });
+
+    expect(mocks.mockInsertRun).toHaveBeenCalledTimes(1);
+    expect(mocks.mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("LIKED_SONG_UPSERT_CHUNK_SIZE を超える件数をチャンク分割して Upsert する", async () => {
+    const total = LIKED_SONG_UPSERT_CHUNK_SIZE * 2 + 50; // 450件 -> 200, 200, 50
+    const mockRemoteLikes = Array.from({ length: total }, (_, i) => ({
+      song_id: `song-${i}`,
+      created_at: "2024-01-01T00:00:00Z",
+    }));
+    mockRemoteLikesResponse(mockRemoteLikes);
+
+    const mocks = createTxMocks([]);
+    db.transaction = createSyncTransactionMock(mocks.tx);
+
+    const { result } = renderHook(() => useSyncLikedSongs("user-123"), {
+      wrapper: createWrapper(),
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isSyncing).toBe(false);
+    });
+
+    expect(mocks.mockInsert).toHaveBeenCalledTimes(3);
+    expect(mocks.mockInsertRun).toHaveBeenCalledTimes(3);
+    expect(
+      mocks.mockValues.mock.calls.map((args: unknown[]) =>
+        (args[0] as unknown[]).length
+      )
+    ).toEqual([200, 200, 50]);
+    expect(result.current.syncedCount).toBe(total);
+  });
+
+  it("DELETE_ID_CHUNK_SIZE を超える削除対象IDをチャンク分割して inArray 削除する", async () => {
+    mockRemoteLikesResponse([
+      { song_id: "song-keep", created_at: "2024-01-01T00:00:00Z" },
+    ]);
+    const staleIds = Array.from(
+      { length: DELETE_ID_CHUNK_SIZE + 1 },
+      (_, i) => `stale-${i}`
+    );
+
+    const mocks = createTxMocks(["song-keep", ...staleIds]);
+    db.transaction = createSyncTransactionMock(mocks.tx);
+
+    const { result } = renderHook(() => useSyncLikedSongs("user-123"), {
+      wrapper: createWrapper(),
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isSyncing).toBe(false);
+    });
+
+    expect(mocks.mockDelete).toHaveBeenCalledTimes(2);
+    expect(mocks.mockDeleteRun).toHaveBeenCalledTimes(2);
+    expect(inArray).toHaveBeenCalledTimes(2);
+    expect(((inArray as jest.Mock).mock.calls[0][1] as string[]).length).toBe(
+      500
+    );
+    expect(((inArray as jest.Mock).mock.calls[1][1] as string[]).length).toBe(
+      1
+    );
+  });
+
   it("should handle supabase error", async () => {
-    const mockFrom = jest.fn().mockReturnValue({
+    supabase.from = jest.fn().mockReturnValue({
       select: jest.fn().mockReturnValue({
         eq: jest.fn().mockResolvedValue({
           data: null,
@@ -161,7 +302,6 @@ describe("useSyncLikedSongs", () => {
         }),
       }),
     });
-    supabase.from = mockFrom;
 
     const { result } = renderHook(() => useSyncLikedSongs("user-123"), {
       wrapper: createWrapper(),
@@ -179,36 +319,16 @@ describe("useSyncLikedSongs", () => {
     expect(db.transaction).not.toHaveBeenCalled();
   });
 
-  it("should rollback on transaction error", async () => {
-    const mockRemoteLikes = [
+  it("should surface syncError when transaction .run() throws synchronously", async () => {
+    mockRemoteLikesResponse([
       { song_id: "song-1", created_at: "2024-01-01T00:00:00Z" },
-    ];
+    ]);
 
-    const mockFrom = jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        eq: jest.fn().mockResolvedValue({
-          data: mockRemoteLikes,
-          error: null,
-        }),
-      }),
+    const mocks = createTxMocks(["song-stale"]);
+    mocks.mockInsertRun.mockImplementationOnce(() => {
+      throw new Error("DB Error");
     });
-    supabase.from = mockFrom;
-
-    // トランザクション内でエラーを発生させる
-    const mockTransaction = jest.fn().mockImplementation(async (callback) => {
-      const tx = {
-        insert: jest.fn().mockReturnValue({
-          values: jest.fn().mockReturnValue({
-            onConflictDoUpdate: jest
-              .fn()
-              .mockRejectedValue(new Error("DB Error")),
-          }),
-        }),
-        delete: jest.fn(),
-      };
-      await callback(tx);
-    });
-    db.transaction = mockTransaction;
+    db.transaction = createSyncTransactionMock(mocks.tx);
 
     const { result } = renderHook(() => useSyncLikedSongs("user-123"), {
       wrapper: createWrapper(),
@@ -222,7 +342,8 @@ describe("useSyncLikedSongs", () => {
       expect(result.current.isSyncing).toBe(false);
     });
 
-    // エラーが発生していることを確認（トランザクションがロールバックされる）
     expect(result.current.syncError).toBeDefined();
+    expect((result.current.syncError as Error).message).toBe("DB Error");
+    expect(mocks.mockDelete).not.toHaveBeenCalled();
   });
 });

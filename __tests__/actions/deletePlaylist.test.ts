@@ -6,7 +6,13 @@ jest.mock("@/lib/supabase", () => require("@/__mocks__/supabase"));
 jest.mock("@/lib/db/client", () => {
   const mockDb: any = {
     delete: jest.fn(),
-    transaction: jest.fn(async (cb: (tx: any) => Promise<void>) => cb(mockDb)),
+    transaction: jest.fn((cb: (tx: any) => any) => {
+      const res = cb(mockDb);
+      if (res && typeof res.then === "function") {
+        throw new Error("async transaction callback is not allowed");
+      }
+      return res;
+    }),
   };
   return { db: mockDb };
 });
@@ -29,12 +35,14 @@ const { mockFrom, mockDelete, mockSelect, mockEq, mockSingle, mockThen } =
   mockFunctions;
 const { db } = require("@/lib/db/client");
 const mockWhere = jest.fn();
+const mockRun = jest.fn();
 
 // テスト前にモックを設定
 beforeEach(() => {
   jest.clearAllMocks();
   db.delete.mockReturnValue({ where: mockWhere });
-  mockWhere.mockResolvedValue(undefined);
+  mockWhere.mockReturnValue({ run: mockRun });
+  mockRun.mockReturnValue({ changes: 1, lastInsertRowId: 0 });
   // 所有権チェックは成功させる
   mockSingle.mockResolvedValue({ data: { id: "playlist123" }, error: null });
   // .eq().eq() チェーン + await(thenable) の両対応
@@ -65,6 +73,20 @@ describe("deletePlaylist", () => {
     expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(db.delete).toHaveBeenCalledTimes(2);
     expect(mockWhere).toHaveBeenCalledTimes(2);
+    expect(mockRun).toHaveBeenCalledTimes(2);
+  });
+
+  it("トランザクション1件目の .run() が失敗した場合、2件目は実行されず reject する", async () => {
+    mockRun.mockImplementationOnce(() => {
+      throw new Error("Local delete failed");
+    });
+
+    await expect(deletePlaylist(playlistId, userId)).rejects.toThrow(
+      "Local delete failed"
+    );
+    expect(db.transaction).toHaveBeenCalledTimes(1);
+    expect(db.delete).toHaveBeenCalledTimes(1);
+    expect(mockRun).toHaveBeenCalledTimes(1);
   });
 
   it("他人のプレイリストは削除せずエラーをスローする", async () => {

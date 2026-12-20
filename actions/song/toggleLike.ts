@@ -54,18 +54,18 @@ const toggleLike = async (
     await updateRemoteLikeCount(songId, -1);
 
     // 3. ローカルDB更新をトランザクションでアトミックに反映
-    await db.transaction(async (tx) => {
-      await tx
-        .delete(likedSongs)
+    db.transaction((tx) => {
+      tx.delete(likedSongs)
         .where(
           and(eq(likedSongs.userId, userId), eq(likedSongs.songId, songId))
-        );
-      await tx
-        .update(songs)
+        )
+        .run();
+      tx.update(songs)
         .set({
           likeCount: sql`MAX(0, COALESCE(${songs.likeCount}, 0) + -1)`,
         })
-        .where(eq(songs.id, songId));
+        .where(eq(songs.id, songId))
+        .run();
     });
   } else {
     // いいねを追加
@@ -83,21 +83,21 @@ const toggleLike = async (
     await updateRemoteLikeCount(songId, 1);
 
     // 3. ローカルDB更新をトランザクションでアトミックに反映
-    await db.transaction(async (tx) => {
-      await tx
-        .insert(likedSongs)
+    db.transaction((tx) => {
+      tx.insert(likedSongs)
         .values({
           userId,
           songId,
           likedAt: new Date().toISOString(),
         })
-        .onConflictDoNothing();
-      await tx
-        .update(songs)
+        .onConflictDoNothing()
+        .run();
+      tx.update(songs)
         .set({
           likeCount: sql`MAX(0, COALESCE(${songs.likeCount}, 0) + 1)`,
         })
-        .where(eq(songs.id, songId));
+        .where(eq(songs.id, songId))
+        .run();
     });
   }
 

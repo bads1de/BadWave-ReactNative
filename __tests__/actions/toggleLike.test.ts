@@ -12,7 +12,13 @@ jest.mock("@/lib/db/client", () => {
     insert: jest.fn(),
     delete: jest.fn(),
     update: jest.fn(),
-    transaction: jest.fn(async (cb: (tx: any) => Promise<void>) => cb(mockDb)),
+    transaction: jest.fn((cb: (tx: any) => any) => {
+      const res = cb(mockDb);
+      if (res && typeof res.then === "function") {
+        throw new Error("async transaction callback is not allowed");
+      }
+      return res;
+    }),
   };
   return { db: mockDb };
 });
@@ -59,9 +65,10 @@ const userId = "user456";
 
 const mockSet = jest.fn();
 const mockWhere = jest.fn();
+const mockRun = jest.fn();
 const mockFinalDeleteEq = jest.fn();
 const mockDeleteEq = jest.fn();
-const mockOnConflictDoNothing = jest.fn().mockResolvedValue(undefined);
+const mockOnConflictDoNothing = jest.fn(() => ({ run: mockRun }));
 const mockInsertValues = jest.fn(() => ({
   onConflictDoNothing: mockOnConflictDoNothing,
 }));
@@ -79,7 +86,8 @@ beforeEach(() => {
   // ローカルDB モック
   db.query.songs.findFirst.mockResolvedValue({ likeCount: 5 });
   mockSet.mockReturnValue({ where: mockWhere });
-  mockWhere.mockResolvedValue(undefined);
+  mockWhere.mockReturnValue({ run: mockRun });
+  mockRun.mockReturnValue({ changes: 1, lastInsertRowId: 0 });
   db.update.mockReturnValue({ set: mockSet });
   db.insert.mockReturnValue({ values: mockInsertValues });
   db.delete.mockReturnValue({ where: mockWhere });
@@ -105,6 +113,7 @@ describe("toggleLike", () => {
     expect(db.insert).toHaveBeenCalled();
     expect(mockOnConflictDoNothing).toHaveBeenCalled();
     expect(db.update).toHaveBeenCalled();
+    expect(mockRun).toHaveBeenCalledTimes(2);
   });
 
   it("いいねを解除すると Supabase / SQLite の両方から削除され、false を返す", async () => {
@@ -121,6 +130,34 @@ describe("toggleLike", () => {
     expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(db.delete).toHaveBeenCalled();
     expect(db.update).toHaveBeenCalled();
+    expect(mockRun).toHaveBeenCalledTimes(2);
+  });
+
+  it("いいね追加のトランザクション1件目 .run() 失敗時は update を呼ばず reject する", async () => {
+    mockInsert.mockResolvedValue({ data: null, error: null });
+    mockRun.mockImplementationOnce(() => {
+      throw new Error("Local insert failed");
+    });
+
+    await expect(toggleLike(songId, userId, false)).rejects.toThrow(
+      "Local insert failed"
+    );
+    expect(db.insert).toHaveBeenCalledTimes(1);
+    expect(db.update).not.toHaveBeenCalled();
+    expect(mockRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("いいね解除のトランザクション1件目 .run() 失敗時は update を呼ばず reject する", async () => {
+    mockRun.mockImplementationOnce(() => {
+      throw new Error("Local delete failed");
+    });
+
+    await expect(toggleLike(songId, userId, true)).rejects.toThrow(
+      "Local delete failed"
+    );
+    expect(db.delete).toHaveBeenCalledTimes(1);
+    expect(db.update).not.toHaveBeenCalled();
+    expect(mockRun).toHaveBeenCalledTimes(1);
   });
 
   it("いいね追加時に Supabase エラーが発生した場合、reject する", async () => {

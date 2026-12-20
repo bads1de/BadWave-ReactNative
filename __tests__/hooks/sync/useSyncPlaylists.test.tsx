@@ -1,7 +1,21 @@
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
+import { inArray, notInArray } from "drizzle-orm";
 import { useSyncPlaylists } from "@/hooks/sync/useSyncPlaylists";
+import {
+  PLAYLIST_UPSERT_CHUNK_SIZE,
+  PLAYLIST_SONG_UPSERT_CHUNK_SIZE,
+} from "@/lib/db/batchUtils";
+
+jest.mock("drizzle-orm", () => {
+  const actual = jest.requireActual("drizzle-orm");
+  return {
+    ...actual,
+    inArray: jest.fn(actual.inArray),
+    notInArray: jest.fn(actual.notInArray),
+  };
+});
 
 // モック
 jest.mock("@/lib/supabase", () => ({
@@ -13,24 +27,30 @@ jest.mock("@/lib/supabase", () => ({
 jest.mock("@/lib/db/client", () => ({
   db: {
     insert: jest.fn(),
+    select: jest.fn(),
+    delete: jest.fn(),
     transaction: jest.fn(),
   },
 }));
 
 jest.mock("@/lib/db/schema", () => ({
   playlists: {
-    id: "id",
-    userId: "userId",
+    id: "playlists.id",
+    userId: "playlists.userId",
   },
   playlistSongs: {
-    id: "id",
-    playlistId: "playlistId",
-    songId: "songId",
+    id: "playlistSongs.id",
+    playlistId: "playlistSongs.playlistId",
+    songId: "playlistSongs.songId",
   },
 }));
 
 const { supabase } = require("@/lib/supabase");
 const { db } = require("@/lib/db/client");
+const {
+  playlists: playlistsSchema,
+  playlistSongs: playlistSongsSchema,
+} = require("@/lib/db/schema");
 
 // テスト用のラッパー
 const createWrapper = () => {
@@ -46,9 +66,111 @@ const createWrapper = () => {
   );
 };
 
+function createSyncTransactionMock(tx: Record<string, unknown>) {
+  return jest.fn((callback: (t: Record<string, unknown>) => unknown) => {
+    const result = callback(tx);
+    if (
+      result !== null &&
+      typeof result === "object" &&
+      "then" in result &&
+      typeof (result as PromiseLike<unknown>).then === "function"
+    ) {
+      throw new Error("async transaction callback is not allowed");
+    }
+    return result;
+  });
+}
+
+interface TxMockOptions {
+  existingPlaylistIds?: string[];
+  existingPlaylistSongIds?: string[];
+}
+
+function createTxMocks({
+  existingPlaylistIds = [],
+  existingPlaylistSongIds = [],
+}: TxMockOptions = {}) {
+  const insertedTables: unknown[] = [];
+  const deletedTables: unknown[] = [];
+  const insertChunkSizes: number[] = [];
+
+  const mockSelect = jest.fn(() => ({
+    from: jest.fn((table: unknown) => ({
+      where: jest.fn(() => ({
+        all: jest.fn(() => {
+          if (table === playlistsSchema) {
+            return existingPlaylistIds.map((id) => ({ id }));
+          }
+          if (table === playlistSongsSchema) {
+            return existingPlaylistSongIds.map((id) => ({ id }));
+          }
+          return [];
+        }),
+      })),
+    })),
+  }));
+
+  const mockInsertRun = jest.fn(() => ({ changes: 1, lastInsertRowId: 0 }));
+  const mockInsert = jest.fn((table: unknown) => {
+    insertedTables.push(table);
+    return {
+      values: jest.fn((rows: unknown[]) => {
+        insertChunkSizes.push(rows.length);
+        return {
+          onConflictDoUpdate: jest.fn(() => ({ run: mockInsertRun })),
+        };
+      }),
+    };
+  });
+
+  const mockDeleteRun = jest.fn(() => ({ changes: 1, lastInsertRowId: 0 }));
+  const mockDelete = jest.fn((table: unknown) => {
+    deletedTables.push(table);
+    return {
+      where: jest.fn(() => ({ run: mockDeleteRun })),
+    };
+  });
+
+  return {
+    tx: {
+      select: mockSelect,
+      insert: mockInsert,
+      delete: mockDelete,
+    },
+    insertedTables,
+    deletedTables,
+    insertChunkSizes,
+    mockSelect,
+    mockInsert,
+    mockInsertRun,
+    mockDelete,
+    mockDeleteRun,
+  };
+}
+
+function mockRemotePlaylistsResponse(remotePlaylists: unknown[]) {
+  supabase.from = jest.fn().mockImplementation((table: string) => {
+    if (table === "playlists") {
+      return {
+        select: jest.fn().mockReturnValue({
+          eq: jest.fn().mockResolvedValue({
+            data: remotePlaylists,
+            error: null,
+          }),
+        }),
+      };
+    }
+    return {};
+  });
+}
+
 describe("useSyncPlaylists", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   it("should not sync when userId is undefined", async () => {
@@ -61,24 +183,11 @@ describe("useSyncPlaylists", () => {
     expect(supabase.from).not.toHaveBeenCalled();
   });
 
-  it("should handle empty remote playlists", async () => {
-    const mockFrom = jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        eq: jest.fn().mockResolvedValue({
-          data: [],
-          error: null,
-        }),
-      }),
-    });
-    supabase.from = mockFrom;
+  it("リモート空かつ既存プレイリストがある場合、先に孤立 playlist_songs を削除してから playlists を削除する", async () => {
+    mockRemotePlaylistsResponse([]);
 
-    const mockDelete = jest.fn().mockReturnValue({
-      where: jest.fn().mockResolvedValue(undefined),
-    });
-    const mockTransaction = jest.fn().mockImplementation(async (callback) => {
-      await callback({ delete: mockDelete });
-    });
-    db.transaction = mockTransaction;
+    const mocks = createTxMocks({ existingPlaylistIds: ["pl-1", "pl-2"] });
+    db.transaction = createSyncTransactionMock(mocks.tx);
 
     const { result } = renderHook(() => useSyncPlaylists("user-123"), {
       wrapper: createWrapper(),
@@ -92,12 +201,40 @@ describe("useSyncPlaylists", () => {
       expect(result.current.isSyncing).toBe(false);
     });
 
-    expect(mockTransaction).toHaveBeenCalled();
-    expect(mockDelete).toHaveBeenCalled();
+    expect(db.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.deletedTables).toEqual([playlistSongsSchema, playlistsSchema]);
+    expect(inArray).toHaveBeenCalledWith("playlistSongs.playlistId", [
+      "pl-1",
+      "pl-2",
+    ]);
+    expect(mocks.mockDeleteRun).toHaveBeenCalledTimes(2);
     expect(result.current.syncedCount).toBe(0);
   });
 
-  it("should sync playlists with upsert and transaction for playlist songs", async () => {
+  it("リモート空かつ既存プレイリストがない場合、playlist_songs の delete は呼ばない", async () => {
+    mockRemotePlaylistsResponse([]);
+
+    const mocks = createTxMocks({ existingPlaylistIds: [] });
+    db.transaction = createSyncTransactionMock(mocks.tx);
+
+    const { result } = renderHook(() => useSyncPlaylists("user-123"), {
+      wrapper: createWrapper(),
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isSyncing).toBe(false);
+    });
+
+    expect(mocks.deletedTables).toEqual([playlistsSchema]);
+    expect(mocks.mockDeleteRun).toHaveBeenCalledTimes(1);
+    expect(result.current.syncedCount).toBe(0);
+  });
+
+  it("should sync playlists with synchronous transaction, upsert, and diff delete", async () => {
     const mockRemoteSongs = [
       {
         id: "ps-1",
@@ -112,8 +249,7 @@ describe("useSyncPlaylists", () => {
         created_at: "2024-01-02T00:00:00Z",
       },
     ];
-
-    const mockRemotePlaylists = [
+    mockRemotePlaylistsResponse([
       {
         id: "playlist-1",
         user_id: "user-123",
@@ -123,60 +259,13 @@ describe("useSyncPlaylists", () => {
         created_at: "2024-01-01T00:00:00Z",
         playlist_songs: mockRemoteSongs,
       },
-    ];
+    ]);
 
-    // プレイリスト取得のモック
-    const mockPlaylistsFrom = jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        eq: jest.fn().mockResolvedValue({
-          data: mockRemotePlaylists,
-          error: null,
-        }),
-      }),
+    const mocks = createTxMocks({
+      existingPlaylistIds: ["playlist-1"],
+      existingPlaylistSongIds: ["ps-1", "ps-removed"],
     });
-
-    // プレイリスト曲取得のモック
-    const mockSongsFrom = jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        eq: jest.fn().mockResolvedValue({
-          data: mockRemoteSongs,
-          error: null,
-        }),
-      }),
-    });
-
-    // fromの呼び出し順序に応じてモックを切り替え
-    let callCount = 0;
-    supabase.from = jest.fn().mockImplementation((table: string) => {
-      if (table === "playlists") {
-        return mockPlaylistsFrom();
-      }
-      if (table === "playlist_songs") {
-        return mockSongsFrom();
-      }
-      return {};
-    });
-
-    const mockInsert = jest.fn().mockImplementation((table) => {
-      return {
-        values: jest.fn().mockReturnValue({
-          onConflictDoUpdate: jest.fn().mockResolvedValue(undefined),
-        }),
-      };
-    });
-
-    const mockDelete = jest.fn().mockReturnValue({
-      where: jest.fn().mockResolvedValue(undefined),
-    });
-
-    const mockTransaction = jest.fn().mockImplementation(async (callback) => {
-      const tx = {
-        insert: mockInsert,
-        delete: mockDelete,
-      };
-      await callback(tx);
-    });
-    db.transaction = mockTransaction;
+    db.transaction = createSyncTransactionMock(mocks.tx);
 
     const { result } = renderHook(() => useSyncPlaylists("user-123"), {
       wrapper: createWrapper(),
@@ -190,27 +279,18 @@ describe("useSyncPlaylists", () => {
       expect(result.current.isSyncing).toBe(false);
     });
 
-    if (result.current.syncError) {
-      console.log("SYNC ERROR:", result.current.syncError);
-    }
-
-    // プレイリストのUpsertが呼ばれたことを確認 (トランザクション内のinsert)
-    expect(mockInsert).toHaveBeenCalledWith(expect.anything()); // mockInsert called for playlists and songs
-
-    // トランザクションが使用されたことを確認
-    expect(mockTransaction).toHaveBeenCalled();
-
-    // 曲のUpsert用とプレイリストのUpsert用、それぞれで計2回 mockInsert が呼ばれたことを確認
-    expect(mockInsert).toHaveBeenCalledTimes(2);
-
-    // 差分削除が呼ばれたことを確認
-    expect(mockDelete).toHaveBeenCalled();
-
+    expect(db.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.insertedTables).toEqual([playlistsSchema, playlistSongsSchema]);
+    expect(mocks.mockInsertRun).toHaveBeenCalledTimes(2);
+    expect(notInArray).not.toHaveBeenCalled();
+    expect(inArray).toHaveBeenCalledWith("playlistSongs.id", ["ps-removed"]);
+    expect(mocks.deletedTables).toEqual([playlistSongsSchema]);
+    expect(mocks.mockDeleteRun).toHaveBeenCalledTimes(1);
     expect(result.current.syncedCount).toBe(1);
   });
 
-  it("should handle playlist with no songs", async () => {
-    const mockRemotePlaylists = [
+  it("リモート曲 0 件の残存プレイリストでローカル既存曲をすべて削除する", async () => {
+    mockRemotePlaylistsResponse([
       {
         id: "playlist-1",
         user_id: "user-123",
@@ -220,52 +300,13 @@ describe("useSyncPlaylists", () => {
         created_at: "2024-01-01T00:00:00Z",
         playlist_songs: [],
       },
-    ];
+    ]);
 
-    supabase.from = jest.fn().mockImplementation((table: string) => {
-      if (table === "playlists") {
-        return {
-          select: jest.fn().mockReturnValue({
-            eq: jest.fn().mockResolvedValue({
-              data: mockRemotePlaylists,
-              error: null,
-            }),
-          }),
-        };
-      }
-      if (table === "playlist_songs") {
-        return {
-          select: jest.fn().mockReturnValue({
-            eq: jest.fn().mockResolvedValue({
-              data: [],
-              error: null,
-            }),
-          }),
-        };
-      }
-      return {};
+    const mocks = createTxMocks({
+      existingPlaylistIds: ["playlist-1"],
+      existingPlaylistSongIds: ["ps-old-1", "ps-old-2"],
     });
-
-    const mockInsert = jest.fn().mockImplementation((table) => {
-      return {
-        values: jest.fn().mockReturnValue({
-          onConflictDoUpdate: jest.fn().mockResolvedValue(undefined),
-        }),
-      };
-    });
-
-    const mockDelete = jest.fn().mockReturnValue({
-      where: jest.fn().mockResolvedValue(undefined),
-    });
-
-    const mockTransaction = jest.fn().mockImplementation(async (callback) => {
-      const tx = {
-        insert: mockInsert,
-        delete: mockDelete,
-      };
-      await callback(tx);
-    });
-    db.transaction = mockTransaction;
+    db.transaction = createSyncTransactionMock(mocks.tx);
 
     const { result } = renderHook(() => useSyncPlaylists("user-123"), {
       wrapper: createWrapper(),
@@ -279,10 +320,101 @@ describe("useSyncPlaylists", () => {
       expect(result.current.isSyncing).toBe(false);
     });
 
-    // 空のプレイリストでもトランザクションが呼ばれ、削除処理が行われることを確認
-    expect(mockTransaction).toHaveBeenCalled();
-    expect(mockDelete).toHaveBeenCalled();
+    expect(mocks.insertedTables).toEqual([playlistsSchema]);
+    expect(inArray).toHaveBeenCalledWith("playlistSongs.id", [
+      "ps-old-1",
+      "ps-old-2",
+    ]);
+    expect(mocks.deletedTables).toEqual([playlistSongsSchema]);
     expect(result.current.syncedCount).toBe(1);
+  });
+
+  it("削除されたプレイリストの孤立 playlist_songs と playlists の両方を削除する", async () => {
+    mockRemotePlaylistsResponse([
+      {
+        id: "pl-keep",
+        user_id: "user-123",
+        title: "Keep",
+        image_path: null,
+        is_public: false,
+        created_at: "2024-01-01T00:00:00Z",
+        playlist_songs: [],
+      },
+    ]);
+
+    const mocks = createTxMocks({
+      existingPlaylistIds: ["pl-keep", "pl-deleted"],
+      existingPlaylistSongIds: [],
+    });
+    db.transaction = createSyncTransactionMock(mocks.tx);
+
+    const { result } = renderHook(() => useSyncPlaylists("user-123"), {
+      wrapper: createWrapper(),
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isSyncing).toBe(false);
+    });
+
+    expect(mocks.deletedTables).toEqual([playlistSongsSchema, playlistsSchema]);
+    expect(inArray).toHaveBeenCalledWith("playlistSongs.playlistId", [
+      "pl-deleted",
+    ]);
+    expect(inArray).toHaveBeenCalledWith("playlists.id", ["pl-deleted"]);
+    expect(mocks.mockDeleteRun).toHaveBeenCalledTimes(2);
+    expect(result.current.syncedCount).toBe(1);
+  });
+
+  it("playlists / playlist_songs がチャンクサイズを超える場合に分割 Upsert する", async () => {
+    const playlistCount = PLAYLIST_UPSERT_CHUNK_SIZE + 1; // 101 -> 100, 1
+    const songCount = PLAYLIST_SONG_UPSERT_CHUNK_SIZE + 1; // 201 -> 200, 1
+    const remotePlaylists = Array.from({ length: playlistCount }, (_, i) => ({
+      id: `pl-${i}`,
+      user_id: "user-123",
+      title: `Playlist ${i}`,
+      image_path: null,
+      is_public: false,
+      created_at: "2024-01-01T00:00:00Z",
+      playlist_songs:
+        i === 0
+          ? Array.from({ length: songCount }, (_, j) => ({
+              id: `ps-${j}`,
+              playlist_id: "pl-0",
+              song_id: `song-${j}`,
+              created_at: "2024-01-01T00:00:00Z",
+            }))
+          : [],
+    }));
+    mockRemotePlaylistsResponse(remotePlaylists);
+
+    const mocks = createTxMocks();
+    db.transaction = createSyncTransactionMock(mocks.tx);
+
+    const { result } = renderHook(() => useSyncPlaylists("user-123"), {
+      wrapper: createWrapper(),
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isSyncing).toBe(false);
+    });
+
+    expect(mocks.insertedTables).toEqual([
+      playlistsSchema,
+      playlistsSchema,
+      playlistSongsSchema,
+      playlistSongsSchema,
+    ]);
+    expect(mocks.insertChunkSizes).toEqual([100, 1, 200, 1]);
+    expect(mocks.mockInsertRun).toHaveBeenCalledTimes(4);
+    expect(result.current.syncedCount).toBe(playlistCount);
   });
 
   it("should handle supabase error for playlists", async () => {
@@ -310,43 +442,24 @@ describe("useSyncPlaylists", () => {
     expect(result.current.syncError).toBeDefined();
   });
 
-  it("リモートから削除されたプレイリストを userId スコープで差分削除する", async () => {
-    const mockRemotePlaylists = [
+  it("トランザクション内の同期エラーで syncError が設定され後続削除が止まる", async () => {
+    mockRemotePlaylistsResponse([
       {
-        id: "playlist-keep",
+        id: "pl-1",
         user_id: "user-123",
-        title: "Keep",
+        title: "Playlist 1",
         image_path: null,
         is_public: false,
         created_at: "2024-01-01T00:00:00Z",
         playlist_songs: [],
       },
-    ];
+    ]);
 
-    supabase.from = jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        eq: jest.fn().mockResolvedValue({
-          data: mockRemotePlaylists,
-          error: null,
-        }),
-      }),
+    const mocks = createTxMocks({ existingPlaylistIds: ["pl-1", "pl-old"] });
+    mocks.mockInsertRun.mockImplementationOnce(() => {
+      throw new Error("Playlist upsert failed");
     });
-
-    const deletedTables: unknown[] = [];
-    const mockInsert = jest.fn().mockReturnValue({
-      values: jest.fn().mockReturnValue({
-        onConflictDoUpdate: jest.fn().mockResolvedValue(undefined),
-      }),
-    });
-    const mockDelete = jest.fn().mockImplementation((table) => {
-      deletedTables.push(table);
-      return {
-        where: jest.fn().mockResolvedValue(undefined),
-      };
-    });
-    db.transaction = jest.fn().mockImplementation(async (callback) => {
-      await callback({ insert: mockInsert, delete: mockDelete });
-    });
+    db.transaction = createSyncTransactionMock(mocks.tx);
 
     const { result } = renderHook(() => useSyncPlaylists("user-123"), {
       wrapper: createWrapper(),
@@ -356,12 +469,14 @@ describe("useSyncPlaylists", () => {
       await result.current.triggerSync();
     });
 
-    const { playlists: playlistsSchema, playlistSongs: playlistSongsSchema } =
-      require("@/lib/db/schema");
-    expect(deletedTables).toContain(playlistSongsSchema);
-    expect(deletedTables).toContain(playlistsSchema);
     await waitFor(() => {
-      expect(result.current.syncedCount).toBe(1);
+      expect(result.current.isSyncing).toBe(false);
     });
+
+    expect(result.current.syncError).toBeDefined();
+    expect((result.current.syncError as Error).message).toBe(
+      "Playlist upsert failed"
+    );
+    expect(mocks.mockDelete).not.toHaveBeenCalled();
   });
 });

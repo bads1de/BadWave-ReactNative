@@ -43,14 +43,14 @@ const deletePlaylist = async (
       .eq("user_id", userId),
   );
 
-  await db.transaction(async (tx) => {
-    await tx
-      .delete(playlistSongs)
-      .where(eq(playlistSongs.playlistId, playlistId));
+  db.transaction((tx) => {
+    tx.delete(playlistSongs)
+      .where(eq(playlistSongs.playlistId, playlistId))
+      .run();
     // 所有権検証済みのためローカルも削除する。playlists側はuserIdでも絞る。
-    await tx
-      .delete(playlists)
-      .where(and(eq(playlists.id, playlistId), eq(playlists.userId, userId)));
+    tx.delete(playlists)
+      .where(and(eq(playlists.id, playlistId), eq(playlists.userId, userId)))
+      .run();
   });
 };
 

@@ -93,7 +93,8 @@ describe("useSyncSongs", () => {
     });
     supabase.from = mockFrom;
 
-    const mockOnConflictDoUpdate = jest.fn().mockResolvedValue(undefined);
+    const mockRun = jest.fn(() => ({ changes: 2, lastInsertRowId: 0 }));
+    const mockOnConflictDoUpdate = jest.fn(() => ({ run: mockRun }));
     const mockValues = jest.fn().mockReturnValue({
       onConflictDoUpdate: mockOnConflictDoUpdate,
     });
@@ -115,8 +116,59 @@ describe("useSyncSongs", () => {
 
     expect(supabase.from).toHaveBeenCalledWith("songs");
     expect(db.insert).toHaveBeenCalledWith(songs);
-    expect(mockValues).toHaveBeenCalled();
+    expect(mockValues).toHaveBeenCalledTimes(1);
+    expect(mockRun).toHaveBeenCalledTimes(1);
     expect(result.current.syncedCount).toBe(2);
+  });
+
+  it("120 曲を 50 件ずつ 3 チャンクに分割して Upsert する", async () => {
+    const mockRemoteSongs = Array.from({ length: 120 }, (_, i) => ({
+      id: `song-${i}`,
+      user_id: "u1",
+      title: `Song ${i}`,
+      author: "A1",
+      song_path: `s-${i}`,
+      image_path: `i-${i}`,
+      created_at: "2024-01-01",
+    }));
+
+    supabase.from = jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        order: jest.fn().mockResolvedValue({
+          data: mockRemoteSongs,
+          error: null,
+        }),
+      }),
+    });
+
+    const mockRun = jest.fn(() => ({ changes: 1, lastInsertRowId: 0 }));
+    const mockOnConflictDoUpdate = jest.fn(() => ({ run: mockRun }));
+    const mockValues = jest.fn().mockReturnValue({
+      onConflictDoUpdate: mockOnConflictDoUpdate,
+    });
+    db.insert.mockReturnValue({
+      values: mockValues,
+    });
+
+    const { result } = renderHook(() => useSyncSongs(), {
+      wrapper: createWrapper(),
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isSyncing).toBe(false);
+    });
+
+    expect(db.insert).toHaveBeenCalledTimes(3);
+    expect(mockValues).toHaveBeenCalledTimes(3);
+    expect(
+      mockValues.mock.calls.map((args: unknown[]) => (args[0] as unknown[]).length)
+    ).toEqual([50, 50, 20]);
+    expect(mockRun).toHaveBeenCalledTimes(3);
+    expect(result.current.syncedCount).toBe(120);
   });
 
   it("should handle supabase error", async () => {

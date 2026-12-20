@@ -45,7 +45,14 @@ jest.mock("@/lib/db/client", () => {
     set: jest.fn().mockReturnThis(),
     values: jest.fn().mockReturnThis(),
     onConflictDoNothing: jest.fn().mockReturnThis(),
-    transaction: jest.fn(async (cb: (tx: any) => Promise<void>) => cb(chain)),
+    run: jest.fn(() => ({ changes: 1, lastInsertRowId: 0 })),
+    transaction: jest.fn((cb: (tx: any) => any) => {
+      const res = cb(chain);
+      if (res && typeof res.then === "function") {
+        throw new Error("async transaction callback is not allowed");
+      }
+      return res;
+    }),
     query: {
       songs: {
         // @ts-expect-error jest mock type limitation
@@ -175,13 +182,14 @@ describe("useLikeMutation", () => {
     (supabase.from as jest.Mock).mockReturnValue(chain);
 
     // DBモックのセットアップ
+    const mockRun = jest.fn(() => ({ changes: 1, lastInsertRowId: 0 }));
     (db.insert as jest.Mock).mockReturnThis();
-    (db.values as jest.Mock).mockReturnValue({
-      onConflictDoNothing: jest.fn(() => Promise.resolve({})),
+    ((db as any).values as jest.Mock).mockReturnValue({
+      onConflictDoNothing: jest.fn(() => ({ run: mockRun })),
     });
     (db.update as jest.Mock).mockReturnThis();
     ((db as any).set as jest.Mock).mockReturnThis();
-    ((db as any).where as jest.Mock).mockReturnValue(Promise.resolve({}));
+    ((db as any).where as jest.Mock).mockReturnValue({ run: mockRun });
 
     const { result } = renderHook(() => useLikeMutation("song-1", "user-1"), {
       wrapper: createWrapper(),
@@ -191,7 +199,9 @@ describe("useLikeMutation", () => {
       await result.current.mutateAsync(false);
     });
 
+    expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(db.insert).toHaveBeenCalled();
+    expect(mockRun).toHaveBeenCalledTimes(2);
     expect(supabase.from).toHaveBeenCalledWith("liked_songs_regular");
   });
 });

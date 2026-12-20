@@ -70,7 +70,8 @@ describe("useSyncSpotlights", () => {
     _supabase.from.mockReturnValue({ select: mockSelect });
 
     // SQLite モック
-    const mockOnConflictDoUpdate = jest.fn().mockResolvedValue(undefined);
+    const mockRun = jest.fn(() => ({ changes: 1, lastInsertRowId: 0 }));
+    const mockOnConflictDoUpdate = jest.fn(() => ({ run: mockRun }));
     const mockValues = jest
       .fn()
       .mockReturnValue({ onConflictDoUpdate: mockOnConflictDoUpdate });
@@ -97,6 +98,7 @@ describe("useSyncSpotlights", () => {
     expect(_supabase.from).toHaveBeenCalledWith("spotlights");
     expect(db.insert).toHaveBeenCalled();
     expect(mockOnConflictDoUpdate).toHaveBeenCalled();
+    expect(mockRun).toHaveBeenCalledTimes(1);
 
     // useEffect による invalidateQueries の確認
     await waitFor(() => {
@@ -104,6 +106,50 @@ describe("useSyncSpotlights", () => {
         queryKey: [CACHED_QUERIES.spotlights, "local"],
       });
     });
+  });
+
+  it("250 件を 100 件ずつ 3 チャンクに分割して Upsert する", async () => {
+    const mockSpotlights = Array.from({ length: 250 }, (_, i) => ({
+      id: `sp-${i}`,
+      title: `Spotlight ${i}`,
+      author: "Author 1",
+      description: "Desc 1",
+      genre: "Pop",
+      video_path: `video-${i}`,
+      thumbnail_path: `thumb-${i}`,
+      created_at: "2024-01-01",
+    }));
+
+    const mockOrder = jest
+      .fn()
+      .mockResolvedValue({ data: mockSpotlights, error: null });
+    const mockSelect = jest.fn().mockReturnValue({ order: mockOrder });
+    _supabase.from.mockReturnValue({ select: mockSelect });
+
+    const mockRun = jest.fn(() => ({ changes: 1, lastInsertRowId: 0 }));
+    const mockOnConflictDoUpdate = jest.fn(() => ({ run: mockRun }));
+    const mockValues = jest
+      .fn()
+      .mockReturnValue({ onConflictDoUpdate: mockOnConflictDoUpdate });
+    db.insert.mockReturnValue({ values: mockValues });
+
+    const { result } = renderHook(() => useSyncSpotlights(), {
+      wrapper: createWrapper(),
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    await waitFor(() => expect(result.current.syncedCount).toBe(250), {
+      timeout: 3000,
+    });
+    expect(db.insert).toHaveBeenCalledTimes(3);
+    expect(mockValues).toHaveBeenCalledTimes(3);
+    expect(
+      mockValues.mock.calls.map((args: unknown[]) => (args[0] as unknown[]).length)
+    ).toEqual([100, 100, 50]);
+    expect(mockRun).toHaveBeenCalledTimes(3);
   });
 
   it("リモートデータが空の場合、syncedCount: 0 を返す", async () => {
