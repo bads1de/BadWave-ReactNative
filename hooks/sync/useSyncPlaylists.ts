@@ -182,6 +182,7 @@ export function useSyncPlaylists(userId?: string) {
       queryKeys.playlists(userId),
       [CACHED_QUERIES.playlistById],
       [CACHED_QUERIES.playlistSongs],
+      [CACHED_QUERIES.playlistStatus],
     ],
   });
 }

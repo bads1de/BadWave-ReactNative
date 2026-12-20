@@ -1,6 +1,9 @@
 import React from "react";
-import { renderHook, act, waitFor } from "@testing-library/react-native";
-import { useActiveTrackSync } from "@/hooks/audio/useActiveTrackSync";
+import { renderHook, act } from "@testing-library/react-native";
+import {
+  useActiveTrackSync,
+  PLAY_COUNT_DEBOUNCE_MS,
+} from "@/hooks/audio/useActiveTrackSync";
 
 jest.mock("@rntp/player", () => ({
   useActiveMediaItem: jest.fn(),
@@ -38,13 +41,21 @@ describe("useActiveTrackSync", () => {
     image_path: "https://example.com/1.jpg",
     created_at: "2024-01-01",
   } as any;
+  const song2 = { ...song1, id: "song-2", title: "Song 2" } as any;
+  const song3 = { ...song1, id: "song-3", title: "Song 3" } as any;
+  const songMap = { "song-1": song1, "song-2": song2, "song-3": song3 };
 
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.useFakeTimers();
     TrackPlayer.useActiveMediaItem.mockReturnValue(null);
   });
 
-  it("StrictMode 環境でもトラック変更時に currentSong / queueState / onPlay を同期する", async () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("StrictMode 環境でもトラック変更時に UI は即同期し、onPlay は 3 秒後に 1 回呼ばれる", async () => {
     const mockOnPlay = jest.fn().mockResolvedValue(true);
     useOnPlay.mockReturnValue(mockOnPlay);
 
@@ -52,28 +63,36 @@ describe("useActiveTrackSync", () => {
     TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
 
     const { rerender } = renderHook(
-      ({ songMap }: { songMap?: Record<string, any> }) =>
-        useActiveTrackSync(songMap),
+      ({ map }: { map?: Record<string, any> }) => useActiveTrackSync(map),
       {
-        initialProps: { songMap: { "song-1": song1 } },
+        initialProps: { map: songMap },
         wrapper: ({ children }: { children: React.ReactNode }) =>
           React.createElement(React.StrictMode, null, children),
       },
     );
 
-    await act(async () => {
+    act(() => {
       activeTrack = { mediaId: "song-1", extras: { originalSong: song1 } };
-      rerender({ songMap: { "song-1": song1 } });
+      rerender({ map: songMap });
     });
 
-    await waitFor(() => {
-      expect(mockSetCurrentSong).toHaveBeenCalledWith(song1);
-      expect(mockSetQueueState).toHaveBeenCalled();
-      expect(mockOnPlay).toHaveBeenCalledWith("song-1");
+    expect(mockSetCurrentSong).toHaveBeenCalledWith(song1);
+    expect(mockSetQueueState).toHaveBeenCalled();
+    expect(mockOnPlay).not.toHaveBeenCalled();
+
+    act(() => {
+      jest.advanceTimersByTime(PLAY_COUNT_DEBOUNCE_MS - 1);
     });
+    expect(mockOnPlay).not.toHaveBeenCalled();
+
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(mockOnPlay).toHaveBeenCalledTimes(1);
+    expect(mockOnPlay).toHaveBeenCalledWith("song-1");
   });
 
-  it("初期マウント時に既に存在する activeTrack では onPlay を呼ばない", () => {
+  it("初期マウント時に既に存在する activeTrack は 3 秒経過しても onPlay を呼ばない", () => {
     const mockOnPlay = jest.fn().mockResolvedValue(true);
     useOnPlay.mockReturnValue(mockOnPlay);
 
@@ -82,9 +101,101 @@ describe("useActiveTrackSync", () => {
       extras: { originalSong: song1 },
     });
 
-    renderHook(() => useActiveTrackSync());
+    renderHook(() => useActiveTrackSync(songMap));
 
     expect(mockSetCurrentSong).toHaveBeenCalledWith(song1);
+    act(() => {
+      jest.advanceTimersByTime(PLAY_COUNT_DEBOUNCE_MS + 1000);
+    });
+    expect(mockOnPlay).not.toHaveBeenCalled();
+  });
+
+  it("3 秒未満の連続スキップでは途中の曲をキャンセルし最後の曲だけ onPlay を呼ぶ", async () => {
+    const mockOnPlay = jest.fn().mockResolvedValue(true);
+    useOnPlay.mockReturnValue(mockOnPlay);
+
+    let activeTrack: any = null;
+    TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
+
+    const { rerender } = renderHook(() => useActiveTrackSync(songMap));
+
+    act(() => {
+      activeTrack = { mediaId: "song-1" };
+      rerender(undefined);
+    });
+    act(() => {
+      jest.advanceTimersByTime(1000);
+      activeTrack = { mediaId: "song-2" };
+      rerender(undefined);
+    });
+    act(() => {
+      jest.advanceTimersByTime(1500);
+      activeTrack = { mediaId: "song-3" };
+      rerender(undefined);
+    });
+
+    expect(mockOnPlay).not.toHaveBeenCalled();
+
+    await act(async () => {
+      jest.advanceTimersByTime(PLAY_COUNT_DEBOUNCE_MS);
+    });
+
+    expect(mockOnPlay).toHaveBeenCalledTimes(1);
+    expect(mockOnPlay).toHaveBeenCalledWith("song-3");
+  });
+
+  it("初期トラックから別曲へスキップ後、初期トラックへ戻って 3 秒再生した場合は onPlay を呼ぶ", async () => {
+    const mockOnPlay = jest.fn().mockResolvedValue(true);
+    useOnPlay.mockReturnValue(mockOnPlay);
+
+    let activeTrack: any = { mediaId: "song-1" };
+    TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
+
+    const { rerender } = renderHook(() => useActiveTrackSync(songMap));
+
+    act(() => {
+      activeTrack = { mediaId: "song-2" };
+      rerender(undefined);
+    });
+    act(() => {
+      jest.advanceTimersByTime(1000);
+      activeTrack = { mediaId: "song-1" };
+      rerender(undefined);
+    });
+
+    expect(mockOnPlay).not.toHaveBeenCalled();
+
+    await act(async () => {
+      jest.advanceTimersByTime(PLAY_COUNT_DEBOUNCE_MS);
+    });
+
+    expect(mockOnPlay).toHaveBeenCalledTimes(1);
+    expect(mockOnPlay).toHaveBeenCalledWith("song-1");
+  });
+
+  it("3 秒経過前にアンマウントされた場合、タイマーがクリアされ onPlay を呼ばない", () => {
+    const mockOnPlay = jest.fn().mockResolvedValue(true);
+    useOnPlay.mockReturnValue(mockOnPlay);
+
+    let activeTrack: any = null;
+    TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
+
+    const { rerender, unmount } = renderHook(() => useActiveTrackSync(songMap));
+
+    act(() => {
+      activeTrack = { mediaId: "song-1" };
+      rerender(undefined);
+    });
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    act(() => {
+      unmount();
+    });
+    act(() => {
+      jest.advanceTimersByTime(PLAY_COUNT_DEBOUNCE_MS);
+    });
+
     expect(mockOnPlay).not.toHaveBeenCalled();
   });
 });

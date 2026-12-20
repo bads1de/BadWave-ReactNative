@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { likedSongs, songs } from "@/lib/db/schema";
-import { CACHE_CONFIG, CACHED_QUERIES } from "@/constants";
+import { CACHE_CONFIG } from "@/constants";
+import { queryKeys } from "@/constants/queryKeys";
 import Song from "@/types";
 import { mapSongRowToSong } from "@/lib/utils/songMapper";
 
@@ -19,7 +20,7 @@ export function useGetLikedSongs(userId?: string) {
     error,
     refetch,
   } = useQuery({
-    queryKey: [CACHED_QUERIES.likedSongs, userId],
+    queryKey: queryKeys.likedSongs(userId),
     queryFn: async (): Promise<Song[]> => {
       if (!userId) {
         return [];
@@ -55,4 +56,3 @@ export function useGetLikedSongs(userId?: string) {
 }
 
 export default useGetLikedSongs;
-

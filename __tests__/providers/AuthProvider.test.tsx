@@ -3,7 +3,8 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { clearUserLocalData } from "@/actions/auth/clearUserLocalData";
-import { CACHED_QUERIES } from "@/constants";
+import { storage } from "@/lib/storage/mmkv-storage";
+import { CACHED_QUERIES, SYNC_STORAGE_KEY } from "@/constants";
 
 jest.mock("@/lib/supabase", () => ({
   supabase: {
@@ -18,12 +19,21 @@ jest.mock("@/actions/auth/clearUserLocalData", () => ({
   clearUserLocalData: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock("@/lib/storage/mmkv-storage", () => ({
+  storage: {
+    getString: jest.fn(),
+    set: jest.fn(),
+    delete: jest.fn(),
+  },
+}));
+
 const { supabase } = require("@/lib/supabase");
 
 describe("AuthProvider", () => {
   let queryClient: QueryClient;
 
   beforeEach(() => {
+    jest.clearAllMocks();
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -81,7 +91,13 @@ describe("AuthProvider", () => {
     });
 
     queryClient.setQueryData([CACHED_QUERIES.playlists], [{ id: "p1" }]);
-    queryClient.setQueryData([CACHED_QUERIES.likedSongs], [{ id: "s1" }]);
+    queryClient.setQueryData([CACHED_QUERIES.likedSongs, "user-1"], [
+      { id: "s1" },
+    ]);
+    queryClient.setQueryData(
+      [CACHED_QUERIES.likedSongs, "user-1", "status", "song-1"],
+      true,
+    );
     queryClient.setQueryData([CACHED_QUERIES.songs], [{ id: "keep-song" }]);
 
     renderHook(() => useAuth(), { wrapper });
@@ -95,8 +111,19 @@ describe("AuthProvider", () => {
     });
 
     expect(clearUserLocalData).toHaveBeenCalledTimes(1);
+    expect(storage.delete).toHaveBeenCalledWith(SYNC_STORAGE_KEY);
     expect(queryClient.getQueryData([CACHED_QUERIES.playlists])).toBeUndefined();
-    expect(queryClient.getQueryData([CACHED_QUERIES.likedSongs])).toBeUndefined();
+    expect(
+      queryClient.getQueryData([CACHED_QUERIES.likedSongs, "user-1"]),
+    ).toBeUndefined();
+    expect(
+      queryClient.getQueryData([
+        CACHED_QUERIES.likedSongs,
+        "user-1",
+        "status",
+        "song-1",
+      ]),
+    ).toBeUndefined();
     expect(queryClient.getQueryData([CACHED_QUERIES.songs])).toEqual([
       { id: "keep-song" },
     ]);

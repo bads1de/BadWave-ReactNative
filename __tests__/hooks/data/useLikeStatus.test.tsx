@@ -2,6 +2,7 @@ import { renderHook, waitFor } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { useLikeStatus } from "@/hooks/data/useLikeStatus";
+import { CACHED_QUERIES } from "@/constants";
 import { db } from "@/lib/db/client";
 
 // モック
@@ -77,5 +78,24 @@ describe("useLikeStatus", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.isLiked).toBe(false);
     expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it("キャッシュキーが [likedSongs, userId, 'status', songId] 階層で格納される", async () => {
+    setupMockChain([{ userId: "u1", songId: "s1" }]);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 0, gcTime: 0 } },
+    });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useLikeStatus("s1", "u1"), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(
+      queryClient.getQueryData([CACHED_QUERIES.likedSongs, "u1", "status", "s1"])
+    ).toBe(true);
   });
 });

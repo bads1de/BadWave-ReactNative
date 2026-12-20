@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { inArray, notInArray } from "drizzle-orm";
 import { useSyncPlaylists } from "@/hooks/sync/useSyncPlaylists";
+import { CACHED_QUERIES } from "@/constants";
 import {
   PLAYLIST_UPSERT_CHUNK_SIZE,
   PLAYLIST_SONG_UPSERT_CHUNK_SIZE,
@@ -478,5 +479,44 @@ describe("useSyncPlaylists", () => {
       "Playlist upsert failed"
     );
     expect(mocks.mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("同期成功後に playlistStatus キャッシュも無効化する", async () => {
+    mockRemotePlaylistsResponse([
+      {
+        id: "pl-1",
+        user_id: "user-123",
+        title: "Playlist 1",
+        image_path: null,
+        is_public: false,
+        created_at: "2024-01-01T00:00:00Z",
+        playlist_songs: [],
+      },
+    ]);
+
+    const mocks = createTxMocks({ existingPlaylistIds: ["pl-1"] });
+    db.transaction = createSyncTransactionMock(mocks.tx);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useSyncPlaylists("user-123"), {
+      wrapper,
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.playlistStatus],
+      });
+    });
   });
 });

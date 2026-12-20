@@ -86,7 +86,10 @@ describe("AddPlaylist Component", () => {
     });
   });
 
-  it("ボタンを押すとモーダルが開き、プレイリスト一覧が表示される", async () => {
+  it("ボタンを押すとモーダルが開き、プレイリスト一覧が表示される（重複 refetch しない）", async () => {
+    const mockRefetch = jest.fn();
+    mockUsePlaylistStatus.mockReturnValue({ data: {}, refetch: mockRefetch });
+
     const { getByTestId, findByText } = render(<AddPlaylist songId="s1" />, {
       wrapper: createWrapper(),
     });
@@ -95,9 +98,10 @@ describe("AddPlaylist Component", () => {
 
     expect(await findByText("プレイリストに追加")).toBeTruthy();
     expect(await findByText("My Playlist")).toBeTruthy();
+    expect(mockRefetch).not.toHaveBeenCalled();
   });
 
-  it("プレイリストを選択すると addSong が実行される", async () => {
+  it("プレイリストを選択すると addSong が onSettled なしで実行される", async () => {
     const { getByTestId, findByText } = render(<AddPlaylist songId="s1" />, {
       wrapper: createWrapper(),
     });
@@ -107,16 +111,18 @@ describe("AddPlaylist Component", () => {
     fireEvent.press(item);
 
     await waitFor(() => {
-      expect(mockMutate).toHaveBeenCalledWith(
-        {
-          playlistId: "p1",
-          songId: "s1",
-        },
+      expect(mockMutate).toHaveBeenCalledTimes(1);
+      const [variables, options] = mockMutate.mock.calls[0];
+      expect(variables).toEqual({
+        playlistId: "p1",
+        songId: "s1",
+      });
+      expect(options).toEqual(
         expect.objectContaining({
           onError: expect.any(Function),
-          onSettled: expect.any(Function),
         }),
       );
+      expect(options.onSettled).toBeUndefined();
     });
   });
 

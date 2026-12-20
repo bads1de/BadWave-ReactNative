@@ -64,7 +64,9 @@ export function useSyncBase({
   const { data, isFetching, error, refetch } = useQuery({
     queryKey,
     queryFn: wrappedQueryFn,
-    staleTime: 1000 * 60 * 5, // 5分
+    // triggerSync (refetch) は staleTime を無視して常に強制実行される。
+    // 自動同期のクールダウンは SyncProvider の AUTO_SYNC_COOLDOWN_MS で一元管理する。
+    staleTime: 0,
     refetchOnWindowFocus: false,
     enabled,
   });

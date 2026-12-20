@@ -3,6 +3,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { Playlist } from "@/types";
 import { useQuery } from "@tanstack/react-query";
 import { queryKeys } from "@/constants/queryKeys";
+import { CACHE_CONFIG } from "@/constants";
 import getSongPlaylistStatus from "@/actions/playlist/getSongPlaylistStatus";
 
 interface UsePlaylistStatusProps {
@@ -25,9 +26,10 @@ const usePlaylistStatus = ({ songId, playlists }: UsePlaylistStatusProps) => {
 
   const selectFn = useCallback(
     (data: string[]) => {
+      const includedSet = new Set(data);
       const statusMap: Record<string, boolean> = {};
       playlists.forEach((playlist) => {
-        statusMap[playlist.id] = data.includes(playlist.id);
+        statusMap[playlist.id] = includedSet.has(playlist.id);
       });
       return statusMap;
     },
@@ -38,7 +40,10 @@ const usePlaylistStatus = ({ songId, playlists }: UsePlaylistStatusProps) => {
     queryKey: queryKeys.playlistStatus(songId, session?.user.id),
     queryFn: () => getSongPlaylistStatus(songId, session!.user.id),
     select: selectFn,
+    staleTime: CACHE_CONFIG.staleTime,
+    gcTime: CACHE_CONFIG.gcTime,
     enabled: !!songId && !!session?.user.id,
+    networkMode: "always",
   });
 };
 

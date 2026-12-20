@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { eq, and } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { likedSongs } from "@/lib/db/schema";
-import { CACHE_CONFIG, CACHED_QUERIES } from "@/constants";
+import { CACHE_CONFIG } from "@/constants";
+import { queryKeys } from "@/constants/queryKeys";
 
 /**
  * 曲のいいね状態を取得するカスタムフック（ローカルファースト）
@@ -18,7 +19,7 @@ export function useLikeStatus(songId: string, userId?: string) {
     isLoading,
     error,
   } = useQuery({
-    queryKey: [CACHED_QUERIES.likedSongs, "status", songId, userId],
+    queryKey: queryKeys.likeStatus(userId, songId),
     queryFn: async () => {
       if (!userId) {
         return false;

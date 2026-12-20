@@ -19,6 +19,30 @@ import { useSyncSpotlights } from "@/hooks/sync/useSyncSpotlights";
 import { storage } from "@/lib/storage/mmkv-storage";
 import { SYNC_STORAGE_KEY } from "@/constants";
 
+export const AUTO_SYNC_COOLDOWN_MS = 1000 * 60 * 5; // 5分
+
+/**
+ * 保存された最終同期時刻から自動同期クールダウン期間内か判定する。
+ * 不正な日時文字列や未来時刻（端末時計の巻き戻し）は安全側で false を返す。
+ */
+export function isWithinSyncCooldown(
+  savedIsoTime: string | undefined,
+  nowMs: number = Date.now(),
+  cooldownMs: number = AUTO_SYNC_COOLDOWN_MS,
+): boolean {
+  if (!savedIsoTime) {
+    return false;
+  }
+
+  const savedMs = Date.parse(savedIsoTime);
+  if (Number.isNaN(savedMs)) {
+    return false;
+  }
+
+  const elapsed = nowMs - savedMs;
+  return elapsed >= 0 && elapsed < cooldownMs;
+}
+
 interface SyncContextValue {
   isSyncing: boolean;
   lastSyncTime: Date | null;
@@ -170,6 +194,12 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
     // ここでは初期バックグラウンド同期を制御します。
     const runInitialSync = async () => {
       if (cancelled || !isOnline || !userId || AppState.currentState !== "active") {
+        return;
+      }
+
+      // 自動同期のみクールダウン判定を行う（手動 triggerSync() は強制実行を維持）。
+      // lastSyncTime state を依存配列に入れると完了時に effect が再実行されるため MMKV を直接参照する。
+      if (isWithinSyncCooldown(storage.getString(SYNC_STORAGE_KEY))) {
         return;
       }
 

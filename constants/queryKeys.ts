@@ -12,6 +12,10 @@ export const queryKeys = {
     [CACHED_QUERIES.playlistSongs, playlistId] as const,
   playlistStatus: (songId?: string, userId?: string) =>
     [CACHED_QUERIES.playlistStatus, songId, userId] as const,
+  likedSongs: (userId?: string) =>
+    [CACHED_QUERIES.likedSongs, userId] as const,
+  likeStatus: (userId?: string, songId?: string) =>
+    [CACHED_QUERIES.likedSongs, userId, "status", songId] as const,
   storageSize: () => [CACHED_QUERIES.storageSize] as const,
   downloadedSongs: () => [CACHED_QUERIES.downloadedSongs] as const,
   downloadStatus: (songId?: string) =>

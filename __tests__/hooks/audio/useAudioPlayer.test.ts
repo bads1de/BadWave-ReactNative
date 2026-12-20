@@ -1,5 +1,6 @@
-import { renderHook, waitFor, act } from "@testing-library/react-native";
+import { renderHook, act } from "@testing-library/react-native";
 import { useAudioPlayer, usePlayControls } from "@/hooks/audio/useAudioPlayer";
+import { PLAY_COUNT_DEBOUNCE_MS } from "@/hooks/audio/useActiveTrackSync";
 
 jest.mock("@rntp/player", () => ({
   RepeatMode: {
@@ -90,39 +91,46 @@ describe("useAudioPlayer", () => {
   });
 
   it("activeTrack が切り替わったら再生回数を更新する", async () => {
-    const song = {
-      id: "song-1",
-      user_id: "user1",
-      title: "Song 1",
-      author: "Artist 1",
-      count: "0",
-      like_count: "0",
-      song_path: "path/1",
-      image_path: "img/1",
-      created_at: "2024-01-01",
-    };
-    const mockOnPlay = jest.fn().mockResolvedValue(true);
-    useOnPlay.mockReturnValue(mockOnPlay);
+    jest.useFakeTimers();
+    try {
+      const song = {
+        id: "song-1",
+        user_id: "user1",
+        title: "Song 1",
+        author: "Artist 1",
+        count: "0",
+        like_count: "0",
+        song_path: "path/1",
+        image_path: "img/1",
+        created_at: "2024-01-01",
+      };
+      const mockOnPlay = jest.fn().mockResolvedValue(true);
+      useOnPlay.mockReturnValue(mockOnPlay);
 
-    let activeTrack: any = null;
-    TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
-    usePlayerState.mockReturnValue({
-      songMap: { [song.id]: song },
-    });
+      let activeTrack: any = null;
+      TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
+      usePlayerState.mockReturnValue({
+        songMap: { [song.id]: song },
+      });
 
-    const { rerender } = renderHook(
-      ({ songs }: { songs: typeof song[] }) => useAudioPlayer(songs),
-      { initialProps: { songs: [song] } }
-    );
+      const { rerender } = renderHook(
+        ({ songs }: { songs: typeof song[] }) => useAudioPlayer(songs),
+        { initialProps: { songs: [song] } }
+      );
 
-    await act(async () => {
-      activeTrack = { mediaId: song.id, extras: { originalSong: song } };
-      rerender({ songs: [song] });
-    });
+      act(() => {
+        activeTrack = { mediaId: song.id, extras: { originalSong: song } };
+        rerender({ songs: [song] });
+      });
 
-    await waitFor(() => {
+      await act(async () => {
+        jest.advanceTimersByTime(PLAY_COUNT_DEBOUNCE_MS);
+      });
+
       expect(mockOnPlay).toHaveBeenCalledWith(song.id);
-    });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("初期 activeTrack は再生回数に加算しない", () => {
@@ -154,44 +162,51 @@ describe("useAudioPlayer", () => {
   });
 
   it("Strict Mode 相当の再マウント後もトラック切り替えで再生回数を更新する", async () => {
-    const song = {
-      id: "song-strict-1",
-      user_id: "user1",
-      title: "Song 1",
-      author: "Artist 1",
-      count: "0",
-      like_count: "0",
-      song_path: "path/1",
-      image_path: "img/1",
-      created_at: "2024-01-01",
-    };
-    const mockOnPlay = jest.fn().mockResolvedValue(true);
-    useOnPlay.mockReturnValue(mockOnPlay);
+    jest.useFakeTimers();
+    try {
+      const song = {
+        id: "song-strict-1",
+        user_id: "user1",
+        title: "Song 1",
+        author: "Artist 1",
+        count: "0",
+        like_count: "0",
+        song_path: "path/1",
+        image_path: "img/1",
+        created_at: "2024-01-01",
+      };
+      const mockOnPlay = jest.fn().mockResolvedValue(true);
+      useOnPlay.mockReturnValue(mockOnPlay);
 
-    let activeTrack: any = null;
-    TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
-    usePlayerState.mockReturnValue({
-      songMap: { [song.id]: song },
-    });
+      let activeTrack: any = null;
+      TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
+      usePlayerState.mockReturnValue({
+        songMap: { [song.id]: song },
+      });
 
-    const React = require("react");
-    const { rerender } = renderHook(
-      ({ songs }: { songs: typeof song[] }) => useAudioPlayer(songs),
-      {
-        initialProps: { songs: [song] },
-        wrapper: ({ children }: { children: any }) =>
-          React.createElement(React.StrictMode, null, children),
-      },
-    );
+      const React = require("react");
+      const { rerender } = renderHook(
+        ({ songs }: { songs: typeof song[] }) => useAudioPlayer(songs),
+        {
+          initialProps: { songs: [song] },
+          wrapper: ({ children }: { children: any }) =>
+            React.createElement(React.StrictMode, null, children),
+        },
+      );
 
-    await act(async () => {
-      activeTrack = { mediaId: song.id, extras: { originalSong: song } };
-      rerender({ songs: [song] });
-    });
+      act(() => {
+        activeTrack = { mediaId: song.id, extras: { originalSong: song } };
+        rerender({ songs: [song] });
+      });
 
-    await waitFor(() => {
+      await act(async () => {
+        jest.advanceTimersByTime(PLAY_COUNT_DEBOUNCE_MS);
+      });
+
       expect(mockOnPlay).toHaveBeenCalledWith(song.id);
-    });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

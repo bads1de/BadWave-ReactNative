@@ -337,7 +337,7 @@ describe("QueryProvider", () => {
       [[CACHED_QUERIES.songs, CACHED_QUERIES.search, "query"]],
       [[CACHED_QUERIES.playlists, CACHED_QUERIES.search, "query"]],
       [[CACHED_QUERIES.likedSongs, "user-1"]],
-      [[CACHED_QUERIES.likedSongs, "status", "song-1", "user-1"]],
+      [[CACHED_QUERIES.likedSongs, "user-1", "status", "song-1"]],
       [[CACHED_QUERIES.playlists, "user", "user-1"]],
       [[CACHED_QUERIES.playlistById, "playlist-1"]],
       [[CACHED_QUERIES.playlistSongs, "playlist-1"]],

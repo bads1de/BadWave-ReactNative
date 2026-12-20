@@ -226,4 +226,82 @@ describe("SyncProvider", () => {
     expect(mockSecondaryTrigger).not.toHaveBeenCalled();
     jest.useRealTimers();
   });
+
+  describe("auto-sync cooldown", () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("lastSyncTime がクールダウン（5分）未満のとき、自動同期（core / secondary）をスキップする", async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date("2026-12-20T12:00:00.000Z"));
+      const twoMinutesAgo = new Date("2026-12-20T11:58:00.000Z").toISOString();
+      (storage.getString as jest.Mock).mockReturnValue(twoMinutesAgo);
+
+      renderHook(() => useSync(), { wrapper });
+
+      await act(async () => {
+        await Promise.resolve();
+        jest.advanceTimersByTime(3500);
+      });
+
+      expect(mockTriggerSync).not.toHaveBeenCalled();
+    });
+
+    it("クールダウン内でも手動 triggerSync() は強制実行される", async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date("2026-12-20T12:00:00.000Z"));
+      const twoMinutesAgo = new Date("2026-12-20T11:58:00.000Z").toISOString();
+      (storage.getString as jest.Mock).mockReturnValue(twoMinutesAgo);
+
+      const { result } = renderHook(() => useSync(), { wrapper });
+      expect(mockTriggerSync).not.toHaveBeenCalled();
+
+      await act(async () => {
+        result.current.triggerSync();
+      });
+
+      expect(mockTriggerSync).toHaveBeenCalledTimes(6);
+    });
+
+    it("lastSyncTime がクールダウン（5分）以上前のとき、自動同期を実行する", async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date("2026-12-20T12:00:00.000Z"));
+      const sixMinutesAgo = new Date("2026-12-20T11:54:00.000Z").toISOString();
+      (storage.getString as jest.Mock).mockReturnValue(sixMinutesAgo);
+
+      renderHook(() => useSync(), { wrapper });
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(mockTriggerSync).toHaveBeenCalledTimes(3);
+    });
+
+    it("lastSyncTime が不正な文字列または未来時刻のときは安全側で自動同期を実行する", async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date("2026-12-20T12:00:00.000Z"));
+
+      // 不正な文字列
+      (storage.getString as jest.Mock).mockReturnValue("invalid-date");
+      const first = renderHook(() => useSync(), { wrapper });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(mockTriggerSync).toHaveBeenCalledTimes(3);
+      first.unmount();
+
+      mockTriggerSync.mockClear();
+
+      // 未来時刻（端末時計巻き戻し）
+      const future = new Date("2026-12-20T12:10:00.000Z").toISOString();
+      (storage.getString as jest.Mock).mockReturnValue(future);
+      renderHook(() => useSync(), { wrapper });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(mockTriggerSync).toHaveBeenCalledTimes(3);
+    });
+  });
 });

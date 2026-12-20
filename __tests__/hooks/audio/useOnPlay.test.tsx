@@ -98,7 +98,28 @@ describe("useOnPlay", () => {
     mockUsePlayHistory.mockReturnValue({ recordPlay: mockRecordPlay });
   });
 
-  it("Supabase と SQLite を更新し、関連 query を無効化する", async () => {
+  it("Supabase / SQLite 更新後、該当曲キャッシュのみパッチし topPlayedSongs は refetchType: 'none' で stale 化する", async () => {
+    const song1 = { id: "song-1", title: "Song 1", count: "5" };
+    const song2 = { id: "song-2", title: "Song 2", count: "2" };
+    const otherList = [song2];
+    const syncState = { synced: 10 };
+
+    queryClient.setQueryData([CACHED_QUERIES.song, "local", "song-1"], song1);
+    queryClient.setQueryData([CACHED_QUERIES.song, "local", "song-2"], song2);
+    queryClient.setQueryData([CACHED_QUERIES.songs, "local"], [song1, song2]);
+    queryClient.setQueryData([CACHED_QUERIES.songs, "sync"], syncState);
+    queryClient.setQueryData([CACHED_QUERIES.songsByGenre, "Pop"], [song1]);
+    queryClient.setQueryData([CACHED_QUERIES.playlistSongs, "p1"], otherList);
+    queryClient.setQueryData(
+      [CACHED_QUERIES.trendsSongs, "all", "local"],
+      [song1],
+    );
+    queryClient.setQueryData(
+      [CACHED_QUERIES.getRecommendations, "u1", "local"],
+      [song1],
+    );
+    queryClient.setQueryData([CACHED_QUERIES.topPlayedSongs, "u1"], [song1]);
+
     const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
 
     const { result } = renderHook(() => useOnPlay(), {
@@ -125,26 +146,55 @@ describe("useOnPlay", () => {
     expect(mockWhere).toHaveBeenCalled();
     expect(mockRecordPlay).toHaveBeenCalledWith("song-1");
 
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: [CACHED_QUERIES.songs],
-    });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: [CACHED_QUERIES.song],
-    });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: [CACHED_QUERIES.songsByGenre],
-    });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: [CACHED_QUERIES.playlistSongs],
-    });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: [CACHED_QUERIES.trendsSongs],
-    });
+    // 単曲パッチ
+    expect(
+      queryClient.getQueryData<any>([CACHED_QUERIES.song, "local", "song-1"])
+        ?.count,
+    ).toBe("6");
+    expect(
+      queryClient.getQueryData([CACHED_QUERIES.song, "local", "song-2"]),
+    ).toBe(song2);
+
+    // 配列キャッシュの該当要素パッチ & 非含有配列/非配列の不変維持
+    expect(
+      queryClient.getQueryData<any[]>([CACHED_QUERIES.songs, "local"])?.[0]
+        .count,
+    ).toBe("6");
+    expect(
+      queryClient.getQueryData<any[]>([CACHED_QUERIES.songs, "local"])?.[1],
+    ).toBe(song2);
+    expect(
+      queryClient.getQueryData([CACHED_QUERIES.songs, "sync"]),
+    ).toBe(syncState);
+    expect(
+      queryClient.getQueryData<any[]>([
+        CACHED_QUERIES.songsByGenre,
+        "Pop",
+      ])?.[0].count,
+    ).toBe("6");
+    expect(
+      queryClient.getQueryData([CACHED_QUERIES.playlistSongs, "p1"]),
+    ).toBe(otherList);
+    expect(
+      queryClient.getQueryData<any[]>([
+        CACHED_QUERIES.trendsSongs,
+        "all",
+        "local",
+      ])?.[0].count,
+    ).toBe("6");
+    expect(
+      queryClient.getQueryData<any[]>([
+        CACHED_QUERIES.getRecommendations,
+        "u1",
+        "local",
+      ])?.[0].count,
+    ).toBe("6");
+
+    // invalidateQueries は topPlayedSongs (refetchType: "none") の1回のみ
+    expect(invalidateSpy).toHaveBeenCalledTimes(1);
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: [CACHED_QUERIES.topPlayedSongs],
-    });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: [CACHED_QUERIES.getRecommendations],
+      refetchType: "none",
     });
   });
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import {
   StyleSheet,
   Text,
@@ -52,16 +52,10 @@ export function AddPlaylistModal({
   // 楽観的更新のために実 Song オブジェクトをローカル DB から取得
   const { data: localSong } = useGetLocalSongById(songId);
 
-  const { data: playlistStatus = {}, refetch: fetchAddedStatus } =
-    usePlaylistStatus({
-      songId,
-      playlists,
-    });
-
-  // modal は開かれたときのみレンダリングされるため、開時に状態を取り直す
-  useEffect(() => {
-    fetchAddedStatus();
-  }, [fetchAddedStatus]);
+  const { data: playlistStatus = {} } = usePlaylistStatus({
+    songId,
+    playlists,
+  });
 
   // UI表示用に現在のプレイリストの状態を合成したものを取得
   const displayStatus = useMemo(() => {
@@ -116,13 +110,10 @@ export function AddPlaylistModal({
                   : "曲の追加に失敗しました",
             });
           },
-          onSettled: () => {
-            fetchAddedStatus();
-          },
         },
       );
     },
-    [session, addSong, displayStatus, songId, fetchAddedStatus, localSong],
+    [session, addSong, displayStatus, songId, localSong],
   );
 
   return (

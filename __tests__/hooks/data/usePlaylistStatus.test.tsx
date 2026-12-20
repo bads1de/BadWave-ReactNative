@@ -1,5 +1,9 @@
 import { renderHook, waitFor } from "@testing-library/react-native";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  onlineManager,
+} from "@tanstack/react-query";
 import React from "react";
 import usePlaylistStatus from "@/hooks/data/usePlaylistStatus";
 import getSongPlaylistStatus from "@/actions/playlist/getSongPlaylistStatus";
@@ -91,6 +95,27 @@ describe("usePlaylistStatus", () => {
         "user-123",
       ]),
     ).toEqual(["p1"]);
+  });
+
+  it("オフライン時でも networkMode: 'always' によりローカル取得を実行できる", async () => {
+    onlineManager.setOnline(false);
+    (getSongPlaylistStatus as jest.Mock).mockResolvedValue(["p2"]);
+
+    try {
+      const { result } = renderHook(
+        () => usePlaylistStatus({ songId, playlists }),
+        { wrapper: createWrapper() },
+      );
+
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.data).toEqual({
+        p1: false,
+        p2: true,
+      });
+      expect(getSongPlaylistStatus).toHaveBeenCalledWith(songId, "user-123");
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it("未認証の場合は query が enabled にならない、または空を返す", async () => {

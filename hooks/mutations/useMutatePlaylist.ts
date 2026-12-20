@@ -248,6 +248,9 @@ export function useMutatePlaylist(userId?: string) {
       queryClient.invalidateQueries({
         queryKey: queryKeys.playlistSongs(playlistId),
       });
+      queryClient.invalidateQueries({
+        queryKey: [CACHED_QUERIES.playlistStatus],
+      });
       if (context?.shouldInvalidatePublic ?? true) {
         queryClient.invalidateQueries({
           queryKey: [CACHED_QUERIES.getPublicPlaylists, "list"],

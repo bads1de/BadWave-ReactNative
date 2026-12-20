@@ -9,6 +9,7 @@ import {
   DELETE_ID_CHUNK_SIZE,
 } from "@/lib/db/batchUtils";
 import { CACHED_QUERIES, SUPABASE_TABLES } from "@/constants";
+import { queryKeys } from "@/constants/queryKeys";
 import { runQuery } from "@/lib/utils/supabaseQuery";
 import { useSyncBase } from "./useSyncBase";
 
@@ -94,7 +95,7 @@ export function useSyncLikedSongs(userId?: string) {
 
       return { synced: remoteLikes.length };
     },
-    invalidateQueryKey: [CACHED_QUERIES.likedSongs, userId],
+    invalidateQueryKey: queryKeys.likedSongs(userId),
   });
 }
 

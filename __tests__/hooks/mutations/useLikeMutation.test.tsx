@@ -8,16 +8,19 @@ import { CACHED_QUERIES } from "@/constants";
 jest.mock("@/lib/supabase", () => ({
   supabase: {
     from: jest.fn(),
+    rpc: jest.fn().mockResolvedValue({ data: null, error: null }),
   },
 }));
 
-jest.mock("@/lib/db/client", () => ({
-  db: {
+jest.mock("@/lib/db/client", () => {
+  const mockDb: any = {
     insert: jest.fn(),
     delete: jest.fn(),
     update: jest.fn(),
-  },
-}));
+    transaction: jest.fn((cb: (tx: any) => any) => cb(mockDb)),
+  };
+  return { db: mockDb };
+});
 
 jest.mock("@/lib/db/schema", () => ({
   likedSongs: {
@@ -26,6 +29,7 @@ jest.mock("@/lib/db/schema", () => ({
   },
   songs: {
     id: "id",
+    likeCount: "likeCount",
   },
 }));
 
@@ -50,10 +54,18 @@ jest.mock("@/lib/utils/retry", () => ({
   }),
 }));
 
-const _supabase = require("@/lib/supabase").supabase;
 const { db } = require("@/lib/db/client");
 const { useNetworkStatus } = require("@/hooks/common/useNetworkStatus");
 const { withSupabaseRetry } = require("@/lib/utils/retry");
+
+const STATUS_KEY = [CACHED_QUERIES.likedSongs, "user-1", "status", "song-1"];
+const OTHER_STATUS_KEY = [
+  CACHED_QUERIES.likedSongs,
+  "user-1",
+  "status",
+  "other-song",
+];
+const LIST_KEY = [CACHED_QUERIES.likedSongs, "user-1"];
 
 describe("useLikeMutation - Optimistic Update", () => {
   let queryClient: QueryClient;
@@ -73,6 +85,21 @@ describe("useLikeMutation - Optimistic Update", () => {
       },
     });
     useNetworkStatus.mockReturnValue({ isOnline: true });
+
+    const mockRun = jest.fn(() => ({ changes: 1, lastInsertRowId: 0 }));
+    db.insert.mockReturnValue({
+      values: jest.fn().mockReturnValue({
+        onConflictDoNothing: jest.fn().mockReturnValue({ run: mockRun }),
+      }),
+    });
+    db.delete.mockReturnValue({
+      where: jest.fn().mockReturnValue({ run: mockRun }),
+    });
+    db.update.mockReturnValue({
+      set: jest.fn().mockReturnValue({
+        where: jest.fn().mockReturnValue({ run: mockRun }),
+      }),
+    });
   });
 
   afterEach(() => {
@@ -80,52 +107,30 @@ describe("useLikeMutation - Optimistic Update", () => {
   });
 
   describe("楽観的更新", () => {
-    it("mutate呼び出し時に即座にキャッシュが更新される（楽観的更新）", async () => {
-      // 初期状態: いいねしていない
-      queryClient.setQueryData(
-        [CACHED_QUERIES.likedSongs, "status", "song-1", "user-1"],
-        false
-      );
+    it("mutate呼び出し時に即座に新キー階層キャッシュが更新される（楽観的更新）", async () => {
+      queryClient.setQueryData(STATUS_KEY, false);
 
-      // Supabaseモック（時間がかかる）
-      withSupabaseRetry.mockImplementation(async (_fn: () => Promise<any>) => {
+      withSupabaseRetry.mockImplementation(async () => {
         await new Promise((resolve) => setTimeout(resolve, 100));
         return { data: null, error: null };
-      });
-
-      db.insert.mockReturnValue({
-        values: jest.fn().mockResolvedValue(undefined),
       });
 
       const { result } = renderHook(() => useLikeMutation("song-1", "user-1"), {
         wrapper: createWrapper(),
       });
 
-      // mutate を呼び出し
       act(() => {
-        result.current.mutate(false); // 現在いいねしていない → いいねする
+        result.current.mutate(false);
       });
 
-      // 楽観的更新: 即座にキャッシュが true に更新される
       await waitFor(() => {
-        const cachedStatus = queryClient.getQueryData([
-          CACHED_QUERIES.likedSongs,
-          "status",
-          "song-1",
-          "user-1",
-        ]);
-        expect(cachedStatus).toBe(true);
+        expect(queryClient.getQueryData(STATUS_KEY)).toBe(true);
       });
     });
 
     it("エラー時にキャッシュが元の状態にロールバックされる", async () => {
-      // 初期状態: いいねしていない
-      queryClient.setQueryData(
-        [CACHED_QUERIES.likedSongs, "status", "song-1", "user-1"],
-        false
-      );
+      queryClient.setQueryData(STATUS_KEY, false);
 
-      // Supabaseモック（エラーを投げる = 実装の withSupabaseRetry と同じ契約）
       withSupabaseRetry.mockImplementation(async () => {
         throw new Error("Network error");
       });
@@ -134,77 +139,45 @@ describe("useLikeMutation - Optimistic Update", () => {
         wrapper: createWrapper(),
       });
 
-      // mutate を呼び出し
       await act(async () => {
         result.current.mutate(false);
       });
 
-      // エラー後: キャッシュが元の false にロールバック
       await waitFor(() => {
-        const cachedStatus = queryClient.getQueryData([
-          CACHED_QUERIES.likedSongs,
-          "status",
-          "song-1",
-          "user-1",
-        ]);
-        expect(cachedStatus).toBe(false);
+        expect(queryClient.getQueryData(STATUS_KEY)).toBe(false);
       });
     });
 
     it("いいね解除時も楽観的更新が機能する", async () => {
-      // 初期状態: いいね済み
-      queryClient.setQueryData(
-        [CACHED_QUERIES.likedSongs, "status", "song-1", "user-1"],
-        true
-      );
+      queryClient.setQueryData(STATUS_KEY, true);
 
-      // Supabaseモック
-      withSupabaseRetry.mockImplementation(async (_fn: () => Promise<any>) => {
+      withSupabaseRetry.mockImplementation(async () => {
         await new Promise((resolve) => setTimeout(resolve, 100));
         return { data: null, error: null };
-      });
-
-      db.delete.mockReturnValue({
-        where: jest.fn().mockResolvedValue(undefined),
       });
 
       const { result } = renderHook(() => useLikeMutation("song-1", "user-1"), {
         wrapper: createWrapper(),
       });
 
-      // mutate を呼び出し
       act(() => {
-        result.current.mutate(true); // 現在いいね済み → 解除
+        result.current.mutate(true);
       });
 
-      // 楽観的更新: 即座にキャッシュが false に更新される
       await waitFor(() => {
-        const cachedStatus = queryClient.getQueryData([
-          CACHED_QUERIES.likedSongs,
-          "status",
-          "song-1",
-          "user-1",
-        ]);
-        expect(cachedStatus).toBe(false);
+        expect(queryClient.getQueryData(STATUS_KEY)).toBe(false);
       });
     });
 
-    it("onMutateで既存のクエリがキャンセルされる", async () => {
+    it("onMutateで対象 status キーのクエリがキャンセルされる", async () => {
       const cancelQueriesSpy = jest.spyOn(queryClient, "cancelQueries");
 
-      queryClient.setQueryData(
-        [CACHED_QUERIES.likedSongs, "status", "song-1", "user-1"],
-        false
-      );
+      queryClient.setQueryData(STATUS_KEY, false);
 
       withSupabaseRetry.mockImplementation(async () => {
         return { data: null, error: null };
       });
 
-      db.insert.mockReturnValue({
-        values: jest.fn().mockResolvedValue(undefined),
-      });
-
       const { result } = renderHook(() => useLikeMutation("song-1", "user-1"), {
         wrapper: createWrapper(),
       });
@@ -213,9 +186,35 @@ describe("useLikeMutation - Optimistic Update", () => {
         result.current.mutate(false);
       });
 
-      // cancelQueriesが呼ばれたことを確認
-      expect(cancelQueriesSpy).toHaveBeenCalled();
+      expect(cancelQueriesSpy).toHaveBeenCalledWith({
+        queryKey: STATUS_KEY,
+      });
+    });
+
+    it("onSuccess で一覧キーのみ exact: true で無効化し、他曲の status キャッシュを無効化しない", async () => {
+      queryClient.setQueryData(LIST_KEY, []);
+      queryClient.setQueryData(STATUS_KEY, false);
+      queryClient.setQueryData(OTHER_STATUS_KEY, true);
+
+      const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+      withSupabaseRetry.mockResolvedValue({ data: null, error: null });
+
+      const { result } = renderHook(() => useLikeMutation("song-1", "user-1"), {
+        wrapper: createWrapper(),
+      });
+
+      await act(async () => {
+        await result.current.mutateAsync(false);
+      });
+
+      expect(queryClient.getQueryData(STATUS_KEY)).toBe(true);
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: LIST_KEY,
+        exact: true,
+      });
+      expect(queryClient.getQueryState(OTHER_STATUS_KEY)?.isInvalidated).toBe(
+        false
+      );
     });
   });
 });
-

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import toggleLike from "@/actions/song/toggleLike";
-import { CACHED_QUERIES } from "@/constants";
+import { queryKeys } from "@/constants/queryKeys";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
 import { AUTH_ERRORS, LIKE_ERRORS } from "@/constants/errorMessages";
 
@@ -14,6 +14,7 @@ import { AUTH_ERRORS, LIKE_ERRORS } from "@/constants/errorMessages";
 export function useLikeMutation(songId: string, userId?: string) {
   const queryClient = useQueryClient();
   const { isOnline } = useNetworkStatus();
+  const statusKey = queryKeys.likeStatus(userId, songId);
 
   return useMutation({
     mutationFn: async (isCurrentlyLiked: boolean) => {
@@ -31,39 +32,31 @@ export function useLikeMutation(songId: string, userId?: string) {
     onMutate: async (isCurrentlyLiked: boolean) => {
       // 1. 既存のクエリをキャンセル（競合防止）
       await queryClient.cancelQueries({
-        queryKey: [CACHED_QUERIES.likedSongs, "status", songId, userId],
+        queryKey: statusKey,
       });
 
       // 2. 現在のキャッシュをスナップショット（ロールバック用）
-      const previousLikeStatus = queryClient.getQueryData<boolean>([
-        CACHED_QUERIES.likedSongs,
-        "status",
-        songId,
-        userId,
-      ]);
+      const previousLikeStatus = queryClient.getQueryData<boolean>(statusKey);
 
       // 3. 楽観的にキャッシュを更新（即座にUIに反映）
-      queryClient.setQueryData(
-        [CACHED_QUERIES.likedSongs, "status", songId, userId],
-        !isCurrentlyLiked
-      );
+      queryClient.setQueryData(statusKey, !isCurrentlyLiked);
 
       // 4. ロールバック用のコンテキストを返す
       return { previousLikeStatus };
     },
-    onSuccess: async () => {
-      // いいね曲リストのみ無効化（最小限の無効化で高速化）
+    onSuccess: async (newLikedState) => {
+      // 操作対象曲の status を確定値で更新し、一覧のみ exact で無効化する
+      // （他曲の useLikeStatus 連鎖再クエリを防止）
+      queryClient.setQueryData(statusKey, newLikedState);
       await queryClient.invalidateQueries({
-        queryKey: [CACHED_QUERIES.likedSongs],
+        queryKey: queryKeys.likedSongs(userId),
+        exact: true,
       });
     },
     onError: (error, _variables, context) => {
       // エラー時はキャッシュを元に戻す（ロールバック）
       if (context?.previousLikeStatus !== undefined) {
-        queryClient.setQueryData(
-          [CACHED_QUERIES.likedSongs, "status", songId, userId],
-          context.previousLikeStatus
-        );
+        queryClient.setQueryData(statusKey, context.previousLikeStatus);
       }
       console.error("Like mutation error:", error);
     },
@@ -71,4 +64,3 @@ export function useLikeMutation(songId: string, userId?: string) {
 }
 
 export default useLikeMutation;
-

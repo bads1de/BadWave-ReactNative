@@ -15,7 +15,8 @@ import React, {
 import { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { useQueryClient } from "@tanstack/react-query";
-import { CACHED_QUERIES } from "@/constants";
+import { CACHED_QUERIES, SYNC_STORAGE_KEY } from "@/constants";
+import { storage } from "@/lib/storage/mmkv-storage";
 import { clearUserLocalData } from "@/actions/auth/clearUserLocalData";
 
 const USER_QUERY_KEYS = [
@@ -96,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       // サインアウト時にはユーザー固有のローカルDBとReact Queryキャッシュを削除
       if (event === "SIGNED_OUT") {
+        storage.delete(SYNC_STORAGE_KEY);
         void clearUserLocalData().catch((cleanupError) => {
           console.warn(
             "Failed to clear local user data on SIGNED_OUT:",

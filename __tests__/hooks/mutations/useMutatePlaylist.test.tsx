@@ -109,6 +109,9 @@ describe("useMutatePlaylist", () => {
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: [CACHED_QUERIES.playlistSongs, "p1"],
     });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: [CACHED_QUERIES.playlistStatus],
+    });
   });
 
   describe("公開プレイリスト一覧の条件付き無効化", () => {

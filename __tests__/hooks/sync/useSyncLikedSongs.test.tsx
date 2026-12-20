@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { inArray, notInArray } from "drizzle-orm";
 import { useSyncLikedSongs } from "@/hooks/sync/useSyncLikedSongs";
+import { CACHED_QUERIES } from "@/constants";
 import {
   LIKED_SONG_UPSERT_CHUNK_SIZE,
   DELETE_ID_CHUNK_SIZE,
@@ -345,5 +346,49 @@ describe("useSyncLikedSongs", () => {
     expect(result.current.syncError).toBeDefined();
     expect((result.current.syncError as Error).message).toBe("DB Error");
     expect(mocks.mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("同期完了後にユーザー配下の一覧と個別 status の両方を無効化する", async () => {
+    mockRemoteLikesResponse([
+      { song_id: "song-1", created_at: "2024-01-01T00:00:00Z" },
+    ]);
+
+    const mocks = createTxMocks([]);
+    db.transaction = createSyncTransactionMock(mocks.tx);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const listKey = [CACHED_QUERIES.likedSongs, "user-123"];
+    const statusKey = [CACHED_QUERIES.likedSongs, "user-123", "status", "song-1"];
+    const otherUserStatusKey = [
+      CACHED_QUERIES.likedSongs,
+      "user-999",
+      "status",
+      "song-1",
+    ];
+    queryClient.setQueryData(listKey, []);
+    queryClient.setQueryData(statusKey, false);
+    queryClient.setQueryData(otherUserStatusKey, true);
+
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useSyncLikedSongs("user-123"), {
+      wrapper,
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    await waitFor(() => {
+      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(statusKey)?.isInvalidated).toBe(true);
+    });
+    expect(queryClient.getQueryState(otherUserStatusKey)?.isInvalidated).toBe(
+      false
+    );
   });
 });
