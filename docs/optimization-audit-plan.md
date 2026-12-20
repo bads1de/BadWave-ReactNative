@@ -1,11 +1,9 @@
 # 追加最適化監査レポート・実行計画（badwave-mobile）
 
 - 作成日: 2026-12-19
-- 最終更新: 2026-12-20（Stage 2-B 完了記録を反映）
-- 最終更新: 2026-12-20（Stage 3-A 完了記録を反映）
+- 最終更新: 2026-12-20（Stage 3-B 完了記録を反映）
 - 対象リポジトリ: `badwave-mobile`（Expo SDK 57 / React Native 0.86.3）
-- 進捗状況: **Stage 1・Stage 2（2-A / 2-B）完了** / Stage 3・Stage 4 未着手
-- 進捗状況: **Stage 1・Stage 2（2-A / 2-B）・Stage 3-A 完了** / Stage 3-B〜3-E・Stage 4 未着手
+- 進捗状況: **Stage 1・Stage 2（2-A / 2-B）・Stage 3（3-A / 3-B）完了** / Stage 3-C〜3-E・Stage 4 未着手
 - 前提:
   - **Phase A（JS・アセット中心 / ネイティブ再ビルド不要）は完了済み**
   - **Phase B（[`docs/phase-b-optimization-plan.md`](./phase-b-optimization-plan.md) — 未使用依存整理・Gradle / R8・Prebuild 再生成）は計画済み**
@@ -563,9 +561,8 @@
 
 ### Stage 3: データ層・SQLite・同期・オフライン DL の構造改善（2〜3 PR）
 
-- [ ] **T1-1 + T2-2 + T2-7（PRAGMA / 孤立削除）**: `db.transaction` 同期コールバック＋`.run()` 修正・同期チャンク化＋差分算出 `inArray` 削除・SQLite PRAGMA 最適化（※`foreign_keys = ON` 単独有効化禁止）・孤立 `playlist_songs` 削除
 - [x] **T1-1 + T2-2 + T2-7（PRAGMA / 孤立削除）**（Stage 3-A 完了）: `db.transaction` 同期コールバック＋`.run()` 修正・同期チャンク化＋差分算出 `inArray` 削除・SQLite PRAGMA 最適化（※`foreign_keys = ON` 単独有効化禁止）・孤立 `playlist_songs` 削除
-- [ ] **T2-1 + T2-13 + T2-3**: `SyncProvider` 自動同期クールダウン・`usePlaylistStatus` SQLite ローカルファースト化・いいねキー整合修正・`useActiveTrackSync` 3〜5 秒デバウンス＆`useOnPlay` 最小無効化
+- [x] **T2-1 + T2-13 + T2-3**（Stage 3-B 完了）: `SyncProvider` 自動同期クールダウン・`usePlaylistStatus` SQLite ローカルファースト化・いいねキー整合修正・`useActiveTrackSync` 3〜5 秒デバウンス＆`useOnPlay` 最小無効化
 - [ ] **T2-6 + T2-7（`lyrics` 除外 / インデックス）**: `addPlaylistSong` 5 → 2 往復化・検索/ジャンル/公開一覧軽量化＋SQLite 一覧 `lyrics` 除外（**`Player.tsx` 単曲遅延取得と必ずセット実施**）＋Drizzle インデックス 3 本マイグレーション
 - [ ] **T2-4 + T2-5**: `convertToTracks` `readDirectoryAsync` O(1) 化＋`extras.originalSong` 撤廃・同期 `getQueue()` 排除＋`OfflineStorageService` / `useBulkDownload` の `.tmp` アトミック書込・キャンセル実中断・2〜3 並列・孤立ファイル GC・状態統合
 - [ ] **T1-3（後半） + T3-2**: `AppInitializerProvider` の `setupPlayer()` 非ブロッキング化＋`SplashScreen` 連携・（長時間 BG 再生時トークン挙動の要件確認の上で）`supabase.auth` `AppState` リフレッシュ制御
@@ -606,7 +603,6 @@
 
 ### Stage 3 完了時
 
-- [ ] 同期処理・いいね・プレイリスト削除・ログアウト清掃の SQLite トランザクションで途中エラー発生時に正しくロールバックされる
 - [x] **Stage 3-A（実装・単体テスト・実 Drizzle 結合検証済み）**: 同期処理・いいね・プレイリスト削除・ログアウト清掃の SQLite トランザクションで途中エラー発生時に正しくロールバックされる（`clearUserLocalData.test.ts` 実 `ExpoSQLiteSession` 結合検証含む）
 - [ ] Drizzle マイグレーション（3 インデックス追加）が新規インストール・既存 DB アップグレード双方で正常適用される
 - [ ] 一覧から `lyrics` 除外後もフルプレイヤー・楽曲詳細画面で歌詞が正常表示される
@@ -718,3 +714,25 @@
 | Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx`) | **PASS（0 errors, 8 warnings）** | 既存ベースライン 8 件と完全一致・**新規警告 0 件** |
 | React Compiler 全走査 (`babel-plugin-react-compiler@1.0.0`) | **PASS（アクティブ `CompileError` 0 件）** | `app/`・`components/`・`hooks/`・`providers/` 全 136 ファイル走査で **135 ファイルエラーなし / 123 ファイル `CompileSuccess`**（`hooks/sync/*` 7/7 `CompileSuccess`、残存は未使用 `GenreCard.tsx` のみ） |
 | 単体テスト (`npm test -- --watchAll=false`) | **PASS（187/187 suites）** | 全スイート初回実行で `186 passed, 1 failed`（旧 `async` モック残存の `useLike.test.tsx` のみ）。修正後の単体再実行で `7/7 passed` を確認し、合計 `187/187 suites`（`1341 passed, 2 skipped, 1343 total`、新規 3 スイート: `batchUtils.test.ts`, `client.test.ts`, `clearUserLocalData.test.ts`） |
+
+---
+
+## Stage 3-B 実施記録（2026-12-20 完了）
+
+### 変更サマリー
+
+| 項目 | 主な変更ファイル・実施内容 |
+| --- | --- |
+| **T2-1** | `providers/SyncProvider.tsx`（`AUTO_SYNC_COOLDOWN_MS = 5分`・`isWithinSyncCooldown` 追加、自動同期のみ MMKV `SYNC_STORAGE_KEY` を直接参照してクールダウン判定、手動 `triggerSync()` は強制実行を維持）、`providers/AuthProvider.tsx`（`SIGNED_OUT` 時に `storage.delete(SYNC_STORAGE_KEY)`）、`hooks/sync/useSyncBase.ts`（死んだ `staleTime: 5分` を `0` へ整理し責務をコメント明記） |
+| **T2-13（前半: `usePlaylistStatus`）** | `actions/playlist/getSongPlaylistStatus.ts`（Supabase 参照を撤廃し SQLite `playlistSongs`×`playlists` JOIN + 重複排除 + エラー時 `[]` フォールバックへローカルファースト化）、`hooks/data/usePlaylistStatus.ts`（`Set` 化・`staleTime`/`gcTime`/`networkMode: "always"` 追加）、`components/playlist/AddPlaylistModal.tsx`（重複 `fetchAddedStatus()`/`useEffect`/`onSettled` 削除）、`hooks/sync/useSyncPlaylists.ts`・`hooks/mutations/useMutatePlaylist.ts`（`remove` 時に `[CACHED_QUERIES.playlistStatus]` 無効化を追加） |
+| **T2-13（後半: いいねキー整合）** | `constants/queryKeys.ts`（`likedSongs(userId)` / `likeStatus(userId, songId)` 追加）、`hooks/data/useGetLikedSongs.ts`、`hooks/data/useLikeStatus.ts`（`[likedSongs, userId, "status", songId]` へ統一）、`hooks/mutations/useLikeMutation.ts`（確定値 `setQueryData(statusKey)`＋一覧のみ `exact: true` 無効化で他曲 `useLikeStatus` 連鎖再クエリを排除）、`hooks/sync/useSyncLikedSongs.ts`（`queryKeys.likedSongs(userId)` でユーザー配下一括無効化） |
+| **T2-3** | `hooks/audio/useActiveTrackSync.ts`（`PLAY_COUNT_DEBOUNCE_MS = 3000`・Effect #1 UI 即同期 / Effect #2 3 秒継続再生後カウントへ分離、連続スキップを `clearTimeout` キャンセル）、`hooks/audio/useOnPlay.ts`（7 系統一斉 `invalidateQueries` を撤廃し、`applyPlayCountPatchToCache` 抽出で単曲＋配列 5 系統を直接パッチ、`topPlayedSongs` のみ `refetchType: "none"` で stale 化） |
+
+### 実測検証結果（Stage 3-B 全体検証）
+
+| 検証項目 | 結果 | 詳細・内訳 |
+| --- | --- | --- |
+| 型チェック (`npx tsc --noEmit`) | **PASS（0 errors）** | 初回 `useActiveTrackSync.test.ts` の `rerender()` 引数不足 6 件を `rerender(undefined)` に修正後、再実行で 0 errors |
+| Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx`) | **PASS（0 errors, 8 warnings）** | 既存ベースライン 8 件と完全一致・**新規警告 0 件**（`useOnPlay.ts` 修正後の単体 lint も 0 errors / 0 warnings） |
+| React Compiler 全走査 (`babel-plugin-react-compiler@1.0.0`) | **PASS（アクティブ `CompileError` 0 件）** | `app/`・`components/`・`hooks/`・`providers/` 全 136 ファイル走査。初回 `useOnPlay.ts` の `try/catch` 内ループによる `CompileError` を `applyPlayCountPatchToCache` 抽出で解消し単体 `CompileSuccess` を確認（135 ファイルエラーなし / 123 ファイル `CompileSuccess`、対象 12 ファイル全件 `CompileSuccess`、残存は未使用 `GenreCard.tsx` のみ） |
+| 単体テスト (`npm test -- --watchAll=false`) | **PASS（187/187 suites）** | `1354 passed, 2 skipped, 1356 total`（修正後の `useOnPlay.test.tsx`・`useActiveTrackSync.test.ts` 単体再実行も `2/2 suites, 8/8 passed`） |
