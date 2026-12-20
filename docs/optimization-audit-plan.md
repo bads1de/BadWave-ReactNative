@@ -1,9 +1,9 @@
 # 追加最適化監査レポート・実行計画（badwave-mobile）
 
 - 作成日: 2026-12-19
-- 最終更新: 2026-12-20（Stage 3-B 完了記録を反映）
+- 最終更新: 2026-12-20（Stage 3-C 完了記録を反映）
 - 対象リポジトリ: `badwave-mobile`（Expo SDK 57 / React Native 0.86.3）
-- 進捗状況: **Stage 1・Stage 2（2-A / 2-B）・Stage 3（3-A / 3-B）完了** / Stage 3-C〜3-E・Stage 4 未着手
+- 進捗状況: **Stage 1・Stage 2（2-A / 2-B）・Stage 3（3-A / 3-B / 3-C）完了** / Stage 3-D・3-E・Stage 4 未着手
 - 前提:
   - **Phase A（JS・アセット中心 / ネイティブ再ビルド不要）は完了済み**
   - **Phase B（[`docs/phase-b-optimization-plan.md`](./phase-b-optimization-plan.md) — 未使用依存整理・Gradle / R8・Prebuild 再生成）は計画済み**
@@ -563,7 +563,7 @@
 
 - [x] **T1-1 + T2-2 + T2-7（PRAGMA / 孤立削除）**（Stage 3-A 完了）: `db.transaction` 同期コールバック＋`.run()` 修正・同期チャンク化＋差分算出 `inArray` 削除・SQLite PRAGMA 最適化（※`foreign_keys = ON` 単独有効化禁止）・孤立 `playlist_songs` 削除
 - [x] **T2-1 + T2-13 + T2-3**（Stage 3-B 完了）: `SyncProvider` 自動同期クールダウン・`usePlaylistStatus` SQLite ローカルファースト化・いいねキー整合修正・`useActiveTrackSync` 3〜5 秒デバウンス＆`useOnPlay` 最小無効化
-- [ ] **T2-6 + T2-7（`lyrics` 除外 / インデックス）**: `addPlaylistSong` 5 → 2 往復化・検索/ジャンル/公開一覧軽量化＋SQLite 一覧 `lyrics` 除外（**`Player.tsx` 単曲遅延取得と必ずセット実施**）＋Drizzle インデックス 3 本マイグレーション
+- [x] **T2-6 + T2-7（`lyrics` 除外 / インデックス）**（Stage 3-C 完了）: `addPlaylistSong` 5 → 2 往復化・検索/ジャンル/公開一覧軽量化＋SQLite 一覧 `lyrics` 除外（**`Player.tsx` 単曲遅延取得とセット実施**）＋Drizzle インデックス 3 本マイグレーション
 - [ ] **T2-4 + T2-5**: `convertToTracks` `readDirectoryAsync` O(1) 化＋`extras.originalSong` 撤廃・同期 `getQueue()` 排除＋`OfflineStorageService` / `useBulkDownload` の `.tmp` アトミック書込・キャンセル実中断・2〜3 並列・孤立ファイル GC・状態統合
 - [ ] **T1-3（後半） + T3-2**: `AppInitializerProvider` の `setupPlayer()` 非ブロッキング化＋`SplashScreen` 連携・（長時間 BG 再生時トークン挙動の要件確認の上で）`supabase.auth` `AppState` リフレッシュ制御
 
@@ -604,8 +604,8 @@
 ### Stage 3 完了時
 
 - [x] **Stage 3-A（実装・単体テスト・実 Drizzle 結合検証済み）**: 同期処理・いいね・プレイリスト削除・ログアウト清掃の SQLite トランザクションで途中エラー発生時に正しくロールバックされる（`clearUserLocalData.test.ts` 実 `ExpoSQLiteSession` 結合検証含む）
-- [ ] Drizzle マイグレーション（3 インデックス追加）が新規インストール・既存 DB アップグレード双方で正常適用される
-- [ ] 一覧から `lyrics` 除外後もフルプレイヤー・楽曲詳細画面で歌詞が正常表示される
+- [x] **Stage 3-C（実装・単体テスト・実 SQLite 検証済み）**: Drizzle マイグレーション（3 インデックス追加）が新規インストール・既存 DB アップグレード双方で正常適用され、`EXPLAIN QUERY PLAN` で 3 クエリすべてインデックスを使用することを確認
+- [x] **Stage 3-C（実装・単体テスト検証済み）**: 一覧から `lyrics` 除外後もフルプレイヤー（`PlayerLyricsSection` 単曲遅延取得）・楽曲詳細画面で歌詞が正常表示される
 - [ ] 一括ダウンロードの途中キャンセルで通信が即中断され `.tmp` が残留せず、直後の再開始および「Delete All Downloads」後の実ディレクトリ清掃が正常動作する
 - [ ] コールドスタート直後の即時再生タップで `ensurePlayerSetup()` 待機後にエラーなく再生開始する
 
@@ -736,3 +736,27 @@
 | Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx`) | **PASS（0 errors, 8 warnings）** | 既存ベースライン 8 件と完全一致・**新規警告 0 件**（`useOnPlay.ts` 修正後の単体 lint も 0 errors / 0 warnings） |
 | React Compiler 全走査 (`babel-plugin-react-compiler@1.0.0`) | **PASS（アクティブ `CompileError` 0 件）** | `app/`・`components/`・`hooks/`・`providers/` 全 136 ファイル走査。初回 `useOnPlay.ts` の `try/catch` 内ループによる `CompileError` を `applyPlayCountPatchToCache` 抽出で解消し単体 `CompileSuccess` を確認（135 ファイルエラーなし / 123 ファイル `CompileSuccess`、対象 12 ファイル全件 `CompileSuccess`、残存は未使用 `GenreCard.tsx` のみ） |
 | 単体テスト (`npm test -- --watchAll=false`) | **PASS（187/187 suites）** | `1354 passed, 2 skipped, 1356 total`（修正後の `useOnPlay.test.tsx`・`useActiveTrackSync.test.ts` 単体再実行も `2/2 suites, 8/8 passed`） |
+
+---
+
+## Stage 3-C 実施記録（2026-12-20 完了）
+
+### 変更サマリー
+
+| 項目 | 主な変更ファイル・実施内容 |
+| --- | --- |
+| **共通カラム投影・上限** | `lib/db/songColumns.ts`（`SONG_LIST_COLUMNS`: SQLite `songs` の `lyrics` 除外 17 カラム、`SUPABASE_SONG_LIST_COLUMNS`: `lyrics`/`duration` 除外 11 カラム、`SUPABASE_PLAYLIST_COLUMNS`: `user_name` 含む 7 カラム、`SUPABASE_LIST_LIMIT = 50`）、`__tests__/lib/db/songColumns.test.ts`（新規） |
+| **T2-7（`lyrics` 除外 + 遅延取得）** | `components/player/Player.tsx`（`PlayerLyricsSection` 分離で `initialLyrics === undefined` 時のみ `useGetLocalSongById(songId)` 単曲遅延取得、`MemoizedPlayer` 比較へ `lyrics` 追加）、SQLite 一覧 6 クエリを `SONG_LIST_COLUMNS` 化（`useGetLocalSongs.ts`, `useGetLikedSongs.ts`, `useGetPlaylistSongs.ts`, `useGetLocalTrendSongs.ts`, `useGetLocalRecommendations.ts`, `actions/download/getDownloadedSongs.ts`）、`__tests__/actions/getDownloadedSongs.test.ts`（新規） |
+| **T2-7（インデックス 3 本）** | `lib/db/schema.ts` に `playlists_user_id_idx`・`spotlights_created_at_idx`・部分インデックス `songs_downloaded_idx WHERE "songs"."song_path" IS NOT NULL` を追加、`npx drizzle-kit generate --name add_missing_indexes` で `drizzle/0004_add_missing_indexes.sql`（`CREATE INDEX` 3 本のみ）・`0004_snapshot.json`・`_journal.json`・`migrations.js` を生成、`__tests__/lib/db/migrations.test.ts`（新規） |
+| **T2-6（RTT 削減 / 並列化）** | `actions/playlist/assertPlaylistOwnership.ts`（`id, image_path` 返却）、`actions/playlist/updatePlaylistImage.ts`（`skipOwnershipCheck` + `.is("image_path", null).select("id")` 条件付き更新 + ローカル SQLite `isNull` 条件付き更新）、`actions/playlist/addPlaylistSong.ts`（設定済み 2 往復完了、未設定時はローカル `originalImagePath` 優先 + `skipOwnershipCheck` 1 往復）、`actions/playlist/getPublicPlaylistById.ts`（`Promise.all` 並列化 + `lyrics` 除外）、`actions/song/toggleLike.ts`（ベストエフォート `increment_like_count` RPC を非ブロッキング化）、`__tests__/actions/getPublicPlaylistById.test.ts`（新規） |
+| **T2-6（一覧軽量化）** | `actions/song/getSongsByTitle.ts`・`actions/song/getSongsByGenre.ts`（`SUPABASE_SONG_LIST_COLUMNS` + `.limit(50)`）、`actions/playlist/getPlaylistsByTitle.ts`（`SUPABASE_PLAYLIST_COLUMNS` + `.limit(50)`）、`actions/playlist/getPublicPlaylists.ts`（`SUPABASE_PLAYLIST_COLUMNS`）、`__tests__/actions/getPlaylistsByTitle.test.ts`・`getPublicPlaylists.test.ts` を実アクション検証へ刷新、`__mocks__/supabase.ts` に `mockIs` / `mockMaybeSingle` を非破壊追加 |
+
+### 実測検証結果（Stage 3-C 全体検証）
+
+| 検証項目 | 結果 | 詳細・内訳 |
+| --- | --- | --- |
+| 型チェック (`npx tsc --noEmit`) | **PASS（0 errors）** | 初回 `getPublicPlaylistById.ts` の Supabase 結合推論キャスト 1 件を `unknown` 経由へ修正後、再実行で 0 errors |
+| Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx`) | **PASS（0 errors, 8 warnings）** | 既存ベースライン 8 件と完全一致・**新規警告 0 件**（`getPublicPlaylistById.ts` 修正後の単体 lint も 0/0） |
+| React Compiler 全走査 (`babel-plugin-react-compiler@1.0.0`) | **PASS（アクティブ `CompileError` 0 件）** | `app/`・`components/`・`hooks/`・`providers/` 全 136 ファイル走査（135 ファイルエラーなし / 123 ファイル `CompileSuccess`、対象 6 ファイル全件 `CompileSuccess`、残存は未使用 `GenreCard.tsx` のみ） |
+| 実 SQLite マイグレーション & 実行計画 (`node:sqlite`) | **PASS** | 新規（0000→0004）・既存 DB アップグレード（0000→0003＋データ保持→0004）双方成功。`EXPLAIN QUERY PLAN`: `playlists_user_id_idx` (`SEARCH`)・`spotlights_created_at_idx` (`SCAN`)・`songs_downloaded_idx` (`SEARCH`) の全 3 本が使用されることを確認 |
+| 単体テスト (`npm test -- --watchAll=false`) | **PASS（191/191 suites）** | `1377 passed, 2 skipped, 1379 total`（新規 4 スイート: `songColumns.test.ts`, `getDownloadedSongs.test.ts`, `migrations.test.ts`, `getPublicPlaylistById.test.ts`） |
