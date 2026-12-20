@@ -1,4 +1,4 @@
-import React, { memo, FC } from "react";
+import React, { memo, useEffect, useRef, FC } from "react";
 import {
   View,
   Text,
@@ -19,9 +19,14 @@ import {
   ChevronDown,
 } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { VideoView, useVideoPlayer } from "expo-video";
+import { VideoPlayer, VideoView, useVideoPlayer } from "expo-video";
 import Song, { IconComponent } from "@/types";
 import { RepeatMode } from "@rntp/player";
+import { useAppState } from "@/hooks/common/useAppState";
+import {
+  createCachedVideoSource,
+  PREVIEW_BUFFER_OPTIONS,
+} from "@/lib/audio/videoPlayerConfig";
 import MarqueeText from "@/components/common/MarqueeText";
 import AddPlaylist from "@/components/playlist/AddPlaylist";
 import LikeButton from "@/components/common/LikeButton";
@@ -43,6 +48,7 @@ import { moderateScale } from "react-native-size-matters";
 
 interface PlayerProps {
   isPlaying: boolean;
+  isActive?: boolean;
   currentSong: Song;
   onPlayPause: () => void;
   onNext: () => void;
@@ -93,6 +99,7 @@ interface PlayPauseButtonProps {
 interface MediaBackgroundProps {
   videoUrl?: string | null;
   imageUrl?: string | null;
+  isPlaying?: boolean;
 }
 
 const { width, height } = Dimensions.get("window");
@@ -113,30 +120,62 @@ const PlayerHeader: FC<{ onClose: () => void }> = memo(({ onClose }) => (
 ));
 PlayerHeader.displayName = "PlayerHeader";
 
-const VideoBackground: FC<{ videoUrl: string }> = memo(({ videoUrl }) => {
-  const player = useVideoPlayer({ uri: videoUrl }, (player) => {
-    player.muted = true;
-    player.loop = true;
+function configureBackgroundVideoPlayer(
+  player: VideoPlayer,
+  shouldPlay: boolean,
+): void {
+  player.muted = true;
+  player.loop = true;
+  player.keepScreenOnWhilePlaying = false;
+  player.bufferOptions = PREVIEW_BUFFER_OPTIONS;
+  if (shouldPlay) {
     player.play();
-  });
+  } else {
+    player.pause();
+  }
+}
 
-  return (
-    <View style={StyleSheet.absoluteFill} testID="background-video">
-      <VideoView
-        player={player}
-        style={StyleSheet.absoluteFill}
-        contentFit="cover"
-        nativeControls={false}
-      />
-    </View>
-  );
-});
+const VideoBackground: FC<{ videoUrl: string; isPlaying: boolean }> = memo(
+  ({ videoUrl, isPlaying }) => {
+    const appState = useAppState();
+    const shouldPlay = isPlaying && appState === "active";
+    const shouldPlayRef = useRef(shouldPlay);
+
+    useEffect(() => {
+      shouldPlayRef.current = shouldPlay;
+    }, [shouldPlay]);
+
+    const videoSource = createCachedVideoSource(videoUrl);
+    const player = useVideoPlayer(videoSource, (p) => {
+      configureBackgroundVideoPlayer(p, shouldPlayRef.current);
+    });
+
+    useEffect(() => {
+      if (shouldPlay) {
+        player.play();
+      } else {
+        player.pause();
+      }
+    }, [shouldPlay, player]);
+
+    return (
+      <View style={StyleSheet.absoluteFill} testID="background-video">
+        <VideoView
+          player={player}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          nativeControls={false}
+        />
+      </View>
+    );
+  },
+);
 VideoBackground.displayName = "VideoBackground";
 
 const MediaBackground: FC<MediaBackgroundProps> = memo(
-  ({ videoUrl, imageUrl }) => {
+  ({ videoUrl, imageUrl, isPlaying = false }) => {
     if (videoUrl) {
-      return <VideoBackground videoUrl={videoUrl} />;
+      return <VideoBackground videoUrl={videoUrl} isPlaying={isPlaying} />;
     }
 
     return (
@@ -311,7 +350,7 @@ const PlayPauseButton: FC<PlayPauseButtonProps> = memo(
 PlayPauseButton.displayName = "PlayPauseButton";
 
 function Player(props: PlayerProps) {
-  const { currentSong, onClose } = props;
+  const { currentSong, onClose, isActive = true } = props;
   const colors = useThemeStore((state) => state.colors);
 
   return (
@@ -322,8 +361,9 @@ function Player(props: PlayerProps) {
     >
       <View style={styles.playerContainer}>
         <MediaBackground
-          videoUrl={currentSong.video_path}
+          videoUrl={isActive ? currentSong.video_path : null}
           imageUrl={currentSong.image_path}
+          isPlaying={props.isPlaying && isActive}
         />
 
         <LinearGradient
@@ -344,7 +384,11 @@ function Player(props: PlayerProps) {
           <SongInfo currentSong={currentSong} />
 
           <View style={styles.progressContainer}>
-            <PlayerProgress onSeek={props.onSeek} />
+            <PlayerProgress
+              onSeek={props.onSeek}
+              isPlaying={props.isPlaying}
+              isActive={isActive}
+            />
           </View>
 
           <Controls
@@ -367,6 +411,7 @@ function Player(props: PlayerProps) {
             lyrics={currentSong.lyrics}
             songTitle={currentSong.title}
             artistName={currentSong.author}
+            isCurrentTrack={isActive}
             testID="lyrics-component"
           />
         )}
@@ -381,6 +426,7 @@ const MemoizedPlayer = memo(Player, (prevProps, nextProps) => {
   return (
     prevProps.currentSong.id === nextProps.currentSong.id &&
     prevProps.isPlaying === nextProps.isPlaying &&
+    prevProps.isActive === nextProps.isActive &&
     prevProps.repeatMode === nextProps.repeatMode &&
     prevProps.shuffle === nextProps.shuffle
   );

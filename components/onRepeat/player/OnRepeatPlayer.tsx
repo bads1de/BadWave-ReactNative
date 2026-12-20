@@ -1,7 +1,11 @@
 import React, { useCallback } from "react";
 import { View, StyleSheet, TouchableOpacity, StatusBar } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
+import Toast from "react-native-toast-message";
+import Song from "@/types";
 import { useOnRepeatStore } from "@/hooks/stores/useOnRepeatStore";
+import { usePlayControls } from "@/hooks/audio/useAudioPlayer";
+import { useStableCallback } from "@/hooks/common/useStableCallback";
 import OnRepeatPlayerList from "@/components/onRepeat/player/OnRepeatPlayerList";
 
 /**
@@ -15,6 +19,9 @@ export default function OnRepeatPlayer() {
   const setCurrentIndex = useOnRepeatStore((state) => state.setCurrentIndex);
   const close = useOnRepeatStore((state) => state.close);
 
+  // 各セルで重複生成しないよう、フル再生コントロールは親で 1 回のみ生成する
+  const { togglePlayPause } = usePlayControls(songs, "home");
+
   // 画面を閉じる
   const handleClose = useCallback(() => {
     close();
@@ -27,6 +34,20 @@ export default function OnRepeatPlayer() {
     },
     [setCurrentIndex],
   );
+
+  // フル再生ハンドラ
+  const handlePlayFull = useStableCallback(async (song: Song) => {
+    try {
+      await togglePlayPause(song, undefined, "home");
+      close();
+    } catch (error) {
+      console.error("Failed to play full song:", error);
+      Toast.show({
+        type: "error",
+        text1: "再生できませんでした",
+      });
+    }
+  });
 
   // 非表示の場合は何も表示しない
   if (!isVisible) {
@@ -57,6 +78,7 @@ export default function OnRepeatPlayer() {
         songs={songs}
         currentIndex={currentIndex}
         onIndexChange={handleIndexChange}
+        onPlayFull={handlePlayFull}
         isParentFocused={isVisible}
       />
     </View>

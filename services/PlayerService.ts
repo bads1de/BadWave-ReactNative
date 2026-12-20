@@ -10,6 +10,11 @@
  */
 
 import TrackPlayer, { Event, PlayerCommand } from "@rntp/player";
+import { setVideoCacheSizeAsync } from "expo-video";
+import { VIDEO_CACHE_MAX_SIZE_BYTES } from "@/lib/audio/videoPlayerConfig";
+
+/** @rntp/player のディスクキャッシュ上限（150MB） */
+export const AUDIO_CACHE_MAX_SIZE_BYTES = 150 * 1024 * 1024;
 
 /**
  * プレーヤーの初期設定を行う
@@ -44,15 +49,24 @@ export async function setupPlayer(): Promise<boolean> {
   }
 
   try {
-    // 新規セットアップ
+    // 新規セットアップ（150MB ディスクキャッシュ + 次曲 1 件先読み）
     TrackPlayer.setupPlayer({
       contentType: "music",
       handleAudioBecomingNoisy: true,
+      cache: {
+        maxSizeBytes: AUDIO_CACHE_MAX_SIZE_BYTES,
+        preloading: { window: 1 },
+      },
       android: {
         wakeMode: "network",
         taskRemovedBehavior: "stop",
       },
     });
+
+    // VideoPlayer 生成前に動画キャッシュ上限（100MB）を設定
+    if (typeof setVideoCacheSizeAsync === "function") {
+      await setVideoCacheSizeAsync(VIDEO_CACHE_MAX_SIZE_BYTES).catch(() => {});
+    }
 
     // リモートコントロール（ロック画面・通知・カーオーディオ等）はネイティブ処理、
     // フォアグラウンド/バックグラウンドでの JS イベント監視も行うため hybrid を使用

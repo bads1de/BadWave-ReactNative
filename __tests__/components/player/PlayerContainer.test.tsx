@@ -2,31 +2,37 @@ import React from "react";
 import { render } from "@testing-library/react-native";
 import PlayerContainer from "@/components/player/PlayerContainer";
 
+const mockMiniPlayer = jest.fn((_props: any) => null);
 jest.mock("@/components/player/MiniPlayer", () => {
   const React = require("react");
   const { View, Text } = require("react-native");
   return {
     __esModule: true,
-    default: () =>
-      React.createElement(
+    default: (props: any) => {
+      mockMiniPlayer(props);
+      return React.createElement(
         View,
         { testID: "mini-player" },
         React.createElement(Text, null, "MiniPlayer"),
-      ),
+      );
+    },
   };
 });
 
+const mockFullPlayer = jest.fn((_props: any) => null);
 jest.mock("@/components/player/Player", () => {
   const React = require("react");
   const { View, Text } = require("react-native");
   return {
     __esModule: true,
-    default: () =>
-      React.createElement(
+    default: (props: any) => {
+      mockFullPlayer(props);
+      return React.createElement(
         View,
         { testID: "full-player" },
         React.createElement(Text, null, "Player"),
-      ),
+      );
+    },
   };
 });
 
@@ -174,5 +180,59 @@ describe("PlayerContainer", () => {
 
     expect(queryByTestId("mini-player")).toBeNull();
     expect(queryByTestId("full-player")).toBeNull();
+  });
+
+  it("OnRepeatPlayer 表示中は背面の Player と MiniPlayer に isActive=false を渡す", () => {
+    useOnRepeatStore.mockImplementation((selector: any) =>
+      selector({ isVisible: true }),
+    );
+    usePlayerStore.mockImplementation((selector: any) =>
+      selector({
+        showPlayer: false,
+        setShowPlayer: jest.fn(),
+        isMiniPlayerVisible: true,
+      }),
+    );
+
+    const { unmount } = render(<PlayerContainer />);
+    expect(mockMiniPlayer).toHaveBeenCalledWith(
+      expect.objectContaining({ isActive: false }),
+    );
+    unmount();
+
+    usePlayerStore.mockImplementation((selector: any) =>
+      selector({
+        showPlayer: true,
+        setShowPlayer: jest.fn(),
+        isMiniPlayerVisible: true,
+      }),
+    );
+    render(<PlayerContainer />);
+    expect(mockFullPlayer).toHaveBeenCalledWith(
+      expect.objectContaining({ isActive: false }),
+    );
+  });
+
+  it("OnRepeatPlayer 非表示中は Player と MiniPlayer に isActive=true を渡す", () => {
+    useOnRepeatStore.mockImplementation((selector: any) =>
+      selector({ isVisible: false }),
+    );
+    const { unmount } = render(<PlayerContainer />);
+    expect(mockMiniPlayer).toHaveBeenCalledWith(
+      expect.objectContaining({ isActive: true }),
+    );
+    unmount();
+
+    usePlayerStore.mockImplementation((selector: any) =>
+      selector({
+        showPlayer: true,
+        setShowPlayer: jest.fn(),
+        isMiniPlayerVisible: true,
+      }),
+    );
+    render(<PlayerContainer />);
+    expect(mockFullPlayer).toHaveBeenCalledWith(
+      expect.objectContaining({ isActive: true }),
+    );
   });
 });

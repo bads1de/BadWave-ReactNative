@@ -1,15 +1,14 @@
-import React, { memo } from "react";
+import React, { memo, useCallback } from "react";
 import { View, Text, StyleSheet, Dimensions } from "react-native";
 import { ImageBackground } from "expo-image";
 import { VideoView } from "expo-video";
 import { LinearGradient } from "expo-linear-gradient";
-import Toast from "react-native-toast-message";
 import Song from "@/types";
 import OnRepeatPlayerControls from "@/components/onRepeat/player/OnRepeatPlayerControls";
-import { useOnRepeatPlayer } from "@/hooks/audio/useOnRepeatPlayer";
-import { usePlayControls } from "@/hooks/audio/useAudioPlayer";
-import { useOnRepeatStore } from "@/hooks/stores/useOnRepeatStore";
-import { useStableCallback } from "@/hooks/common/useStableCallback";
+import {
+  useOnRepeatPlayer,
+  useOnRepeatAudioPlayer,
+} from "@/hooks/audio/useOnRepeatPlayer";
 
 const { width, height } = Dimensions.get("screen");
 
@@ -20,38 +19,82 @@ interface OnRepeatPlayerItemProps {
   isVisible: boolean;
   /** この曲を事前にロードするか（隣接するアイテムなど） */
   isPreloading?: boolean;
+  /** フル再生押下時のコールバック（親 OnRepeatPlayer で一元管理） */
+  onPlayFull?: (song: Song) => void;
 }
+
+const OnRepeatAlbumArt = memo(({ song }: { song: Song }) => (
+  <ImageBackground
+    source={{ uri: song.image_path }}
+    style={styles.albumArt}
+    contentFit="cover"
+    cachePolicy="memory-disk"
+    recyclingKey={song.id}
+  >
+    <LinearGradient
+      colors={["transparent", "rgba(0,0,0,0.3)"]}
+      style={styles.albumArtGradient}
+    />
+  </ImageBackground>
+));
+OnRepeatAlbumArt.displayName = "OnRepeatAlbumArt";
+
+const OnRepeatVideoMedia = memo(
+  ({
+    song,
+    isVisible,
+    isPreloading,
+  }: {
+    song: Song;
+    isVisible: boolean;
+    isPreloading: boolean;
+  }) => {
+    const { player } = useOnRepeatPlayer(song, isVisible, isPreloading);
+    return (
+      <VideoView
+        player={player}
+        style={styles.video}
+        contentFit="cover"
+        nativeControls={false}
+      />
+    );
+  },
+);
+OnRepeatVideoMedia.displayName = "OnRepeatVideoMedia";
+
+const OnRepeatAudioMedia = memo(
+  ({
+    song,
+    isVisible,
+    isPreloading,
+  }: {
+    song: Song;
+    isVisible: boolean;
+    isPreloading: boolean;
+  }) => {
+    useOnRepeatAudioPlayer(song, isVisible, isPreloading);
+    return <OnRepeatAlbumArt song={song} />;
+  },
+);
+OnRepeatAudioMedia.displayName = "OnRepeatAudioMedia";
 
 /**
  * OnRepeat Player の個別アイテムコンポーネント
- * Spotify風のリッチなプレビュー画面
+ * isVisible || isPreloading の範囲内のみネイティブプレイヤーを生成し、
+ * 動画なし曲では音声プレイヤー 1 個のみ確保する。
  */
-function OnRepeatPlayerItem({ song, isVisible, isPreloading = false }: OnRepeatPlayerItemProps) {
-  const { player, hasVideo } = useOnRepeatPlayer(song, isVisible, isPreloading);
+function OnRepeatPlayerItem({
+  song,
+  isVisible,
+  isPreloading = false,
+  onPlayFull,
+}: OnRepeatPlayerItemProps) {
+  const shouldMountPlayer = isVisible || isPreloading;
+  const hasVideo = Boolean(song.video_path);
 
-  // ストアから全曲リストを取得（フル再生時のキュー用）
-  const songs = useOnRepeatStore((state) => state.songs);
-  const close = useOnRepeatStore((state) => state.close);
-
-  // オーディオプレイヤー（フル再生用）
-  // OnRepeatコンテキストとして初期化
-  const { togglePlayPause } = usePlayControls(songs, "home"); // TODO: 適切なContextTypeを検討
-
-  // フル再生ハンドラ
-  const handlePlayFull = useStableCallback(async () => {
-    try {
-      // 1. 再生を開始（キューも更新される）
-      await togglePlayPause(song, undefined, "home");
-      // 2. プレイヤー画面を閉じる
-      close();
-    } catch (error) {
-      console.error("Failed to play full song:", error);
-      Toast.show({
-        type: "error",
-        text1: "再生できませんでした",
-      });
-    }
-  });
+  const handlePlayFull = useCallback(() => {
+    onPlayFull?.(song);
+  }, [onPlayFull, song]);
 
   return (
     <View style={styles.container}>
@@ -61,6 +104,8 @@ function OnRepeatPlayerItem({ song, isVisible, isPreloading = false }: OnRepeatP
         style={styles.backgroundImage}
         contentFit="cover"
         blurRadius={30}
+        cachePolicy="memory-disk"
+        recyclingKey={song.id}
       >
         <View style={styles.darkOverlay} />
       </ImageBackground>
@@ -69,24 +114,22 @@ function OnRepeatPlayerItem({ song, isVisible, isPreloading = false }: OnRepeatP
       <View style={styles.content}>
         {/* 動画/画像エリア */}
         <View style={styles.mediaContainer}>
-          {hasVideo ? (
-            <VideoView
-              player={player}
-              style={styles.video}
-              contentFit="cover"
-              nativeControls={false}
-            />
-          ) : (
-            <ImageBackground
-              source={{ uri: song.image_path }}
-              style={styles.albumArt}
-              contentFit="cover"
-            >
-              <LinearGradient
-                colors={["transparent", "rgba(0,0,0,0.3)"]}
-                style={styles.albumArtGradient}
+          {shouldMountPlayer ? (
+            hasVideo ? (
+              <OnRepeatVideoMedia
+                song={song}
+                isVisible={isVisible}
+                isPreloading={isPreloading}
               />
-            </ImageBackground>
+            ) : (
+              <OnRepeatAudioMedia
+                song={song}
+                isVisible={isVisible}
+                isPreloading={isPreloading}
+              />
+            )
+          ) : (
+            <OnRepeatAlbumArt song={song} />
           )}
         </View>
 
@@ -204,6 +247,8 @@ const styles = StyleSheet.create({
 export default memo(OnRepeatPlayerItem, (prevProps, nextProps) => {
   return (
     prevProps.song.id === nextProps.song.id &&
-    prevProps.isVisible === nextProps.isVisible
+    prevProps.isVisible === nextProps.isVisible &&
+    prevProps.isPreloading === nextProps.isPreloading &&
+    prevProps.onPlayFull === nextProps.onPlayFull
   );
 });

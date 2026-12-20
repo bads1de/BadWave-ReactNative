@@ -17,6 +17,8 @@ interface OnRepeatPlayerListProps {
   currentIndex: number;
   /** インデックス変更時のコールバック */
   onIndexChange: (index: number) => void;
+  /** フル再生押下時のコールバック */
+  onPlayFull?: (song: Song) => void;
   /** 親がフォーカスされているか（falseの場合はnullを返してリソース解放） */
   isParentFocused?: boolean;
 }
@@ -29,6 +31,7 @@ export default function OnRepeatPlayerList({
   songs,
   currentIndex,
   onIndexChange,
+  onPlayFull,
   isParentFocused = true,
 }: OnRepeatPlayerListProps) {
   const listRef = useRef<FlashListRef<Song>>(null);
@@ -71,10 +74,11 @@ export default function OnRepeatPlayerList({
           song={item}
           isVisible={isVisible}
           isPreloading={isPreloading}
+          onPlayFull={onPlayFull}
         />
       );
     },
-    [currentIndex, isParentFocused],
+    [currentIndex, isParentFocused, onPlayFull],
   );
 
   const extraData = useMemo(

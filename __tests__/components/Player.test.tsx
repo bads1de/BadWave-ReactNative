@@ -1,6 +1,8 @@
 import React from "react";
-import { render, fireEvent } from "@testing-library/react-native";
+import { AppState, AppStateStatus } from "react-native";
+import { render, fireEvent, act } from "@testing-library/react-native";
 import Player from "@/components/player/Player";
+import { PREVIEW_BUFFER_OPTIONS } from "@/lib/audio/videoPlayerConfig";
 
 // @rntp/player (v5) のモック
 jest.mock("@rntp/player");
@@ -21,19 +23,46 @@ jest.mock("expo-linear-gradient", () => ({
   LinearGradient: "LinearGradient",
 }));
 
+const mockVideoPlayerInstance = {
+  muted: false,
+  loop: false,
+  keepScreenOnWhilePlaying: true,
+  bufferOptions: {},
+  play: jest.fn(),
+  pause: jest.fn(),
+};
 jest.mock("expo-video", () => ({
   VideoView: "VideoView",
-  useVideoPlayer: jest.fn(() => ({
-    muted: false,
-    loop: false,
-    play: jest.fn(),
-  })),
+  useVideoPlayer: jest.fn((_source: any, setup?: (p: any) => void) => {
+    if (setup) setup(mockVideoPlayerInstance);
+    return mockVideoPlayerInstance;
+  }),
 }));
 
 jest.mock("@react-native-community/slider", () => "Slider");
 
 jest.mock("@/components/player/NextSong", () => "NextSong");
-jest.mock("@/components/player/lyric", () => "Lyric");
+const mockLyric = jest.fn((props: any) => {
+  const React = require("react");
+  const { View } = require("react-native");
+  return React.createElement(View, { testID: props.testID });
+});
+jest.mock("@/components/player/lyric", () => ({
+  __esModule: true,
+  default: (props: any) => mockLyric(props),
+}));
+const mockPlayerProgress = jest.fn((props: any) => {
+  const React = require("react");
+  const { View } = require("react-native");
+  return React.createElement(View, {
+    testID: "seek-slider",
+    onSlidingComplete: props.onSeek,
+  });
+});
+jest.mock("@/components/player/PlayerProgress", () => ({
+  __esModule: true,
+  default: (props: any) => mockPlayerProgress(props),
+}));
 jest.mock("@/components/common/LikeButton", () => ({
   __esModule: true,
   default: "LikeButton",
@@ -88,6 +117,10 @@ describe("Player", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockVideoPlayerInstance.muted = false;
+    mockVideoPlayerInstance.loop = false;
+    mockVideoPlayerInstance.keepScreenOnWhilePlaying = true;
+    mockVideoPlayerInstance.bufferOptions = {};
   });
 
   it("正しく曲情報を表示する", () => {
@@ -201,6 +234,100 @@ describe("Player", () => {
     };
 
     render(<Player {...mockProps} currentSong={songWithVideo} />);
-    expect(useVideoPlayer).toHaveBeenCalled();
+    expect(useVideoPlayer).toHaveBeenCalledWith(
+      { uri: "https://example.com/video.mp4", useCaching: true },
+      expect.any(Function),
+    );
+  });
+
+  it("isPlaying=false では VideoBackground が pause() され、keepScreenOnWhilePlaying=false と bufferOptions が設定される", () => {
+    const songWithVideo = {
+      ...mockSong,
+      video_path: "https://example.com/video.mp4",
+    };
+
+    render(
+      <Player {...mockProps} currentSong={songWithVideo} isPlaying={false} />,
+    );
+
+    expect(mockVideoPlayerInstance.muted).toBe(true);
+    expect(mockVideoPlayerInstance.loop).toBe(true);
+    expect(mockVideoPlayerInstance.keepScreenOnWhilePlaying).toBe(false);
+    expect(mockVideoPlayerInstance.bufferOptions).toEqual(
+      PREVIEW_BUFFER_OPTIONS,
+    );
+    expect(mockVideoPlayerInstance.pause).toHaveBeenCalled();
+    expect(mockVideoPlayerInstance.play).not.toHaveBeenCalled();
+  });
+
+  it("isPlaying=true & active で play() し、background 遷移で pause() する", () => {
+    const appStateListeners: Array<(state: AppStateStatus) => void> = [];
+    const initialAppState = AppState.currentState;
+    Object.defineProperty(AppState, "currentState", {
+      value: "active",
+      writable: true,
+      configurable: true,
+    });
+    const spy = jest
+      .spyOn(AppState, "addEventListener")
+      .mockImplementation((_type, callback) => {
+        appStateListeners.push(callback);
+        return {
+          remove: jest.fn(() => {
+            const idx = appStateListeners.indexOf(callback);
+            if (idx !== -1) appStateListeners.splice(idx, 1);
+          }),
+        } as any;
+      });
+
+    const songWithVideo = {
+      ...mockSong,
+      video_path: "https://example.com/video.mp4",
+    };
+
+    render(
+      <Player {...mockProps} currentSong={songWithVideo} isPlaying={true} />,
+    );
+    expect(mockVideoPlayerInstance.play).toHaveBeenCalled();
+
+    mockVideoPlayerInstance.pause.mockClear();
+    act(() => {
+      appStateListeners.forEach((cb) => cb("background"));
+    });
+    expect(mockVideoPlayerInstance.pause).toHaveBeenCalled();
+
+    spy.mockRestore();
+    Object.defineProperty(AppState, "currentState", {
+      value: initialAppState,
+      writable: true,
+      configurable: true,
+    });
+  });
+
+  it("isActive=false（OnRepeatPlayer 被覆時）では VideoBackground をアンマウントし、PlayerProgress/Lyric へ非アクティブを伝播する", () => {
+    const { useVideoPlayer } = require("expo-video");
+    const songWithVideoAndLyrics = {
+      ...mockSong,
+      video_path: "https://example.com/video.mp4",
+      lyrics: "テスト歌詞",
+    };
+
+    const { queryByTestId } = render(
+      <Player
+        {...mockProps}
+        currentSong={songWithVideoAndLyrics}
+        isPlaying={true}
+        isActive={false}
+      />,
+    );
+
+    expect(queryByTestId("background-video")).toBeNull();
+    expect(useVideoPlayer).not.toHaveBeenCalled();
+    expect(mockPlayerProgress).toHaveBeenCalledWith(
+      expect.objectContaining({ isActive: false, isPlaying: true }),
+    );
+    expect(mockLyric).toHaveBeenCalledWith(
+      expect.objectContaining({ isCurrentTrack: false }),
+    );
   });
 });

@@ -3,6 +3,8 @@ import { useCallback, useMemo } from "react";
 import { getOfflineStorageService } from "@/hooks/audio/TrackPlayer/utils";
 import { mmkvPersister } from "@/lib/storage/mmkv-persister";
 import { CACHED_QUERIES } from "@/constants";
+import TrackPlayer from "@rntp/player";
+import { clearVideoCacheAsync } from "expo-video";
 
 /**
  * ストレージ情報の型定義
@@ -112,10 +114,20 @@ export function useStorageInfo(): StorageInfo & StorageActions {
   // 元のメソッド名も互換性のために残すが、Alertは削除する
   const clearAllDownloads = deleteAllDownloads;
 
-  // QueryClientキャッシュと MMKV 永続キャッシュを即時クリア
+  // QueryClientキャッシュ・MMKV 永続キャッシュ・音声/動画ディスクキャッシュをクリア
   const clearQueryCache = useCallback(() => {
     queryClient.clear();
     void mmkvPersister.removeClient();
+    try {
+      if (typeof TrackPlayer.clearCache === "function") {
+        TrackPlayer.clearCache();
+      }
+    } catch {
+      // 未初期化時やキャッシュ削除失敗時は無視
+    }
+    if (typeof clearVideoCacheAsync === "function") {
+      void clearVideoCacheAsync().catch(() => {});
+    }
   }, [queryClient]);
 
   // ストレージ情報を更新

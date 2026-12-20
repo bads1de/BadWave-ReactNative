@@ -5,6 +5,7 @@ import TrackPlayer, {
 } from "@rntp/player";
 import Song from "@/types";
 import { useActiveTrackSync } from "@/hooks/audio/useActiveTrackSync";
+import { notifyPlaybackSeek } from "@/hooks/audio/usePlaybackProgress";
 import { useAudioStore, useAudioActions } from "@/hooks/stores/useAudioStore";
 import {
   usePlayerState,
@@ -96,7 +97,9 @@ function usePlaybackActions({
   const seekTo = useCallback(async (millis: number) => {
     return safeAsyncOperation(async () => {
       // v5 の seekTo は秒指定。ラッパーはミリ秒で受け取るため 1000 で除算
-      TrackPlayer.seekTo(millis / 1000);
+      const seconds = millis / 1000;
+      TrackPlayer.seekTo(seconds);
+      notifyPlaybackSeek(seconds);
       return true;
     }, "シーク中にエラーが発生しました");
   }, []);

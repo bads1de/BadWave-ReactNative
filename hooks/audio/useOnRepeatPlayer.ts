@@ -1,7 +1,12 @@
-import { useEffect, useRef } from "react";
-import { useVideoPlayer, VideoPlayer, VideoSource } from "expo-video";
+import { useEffect, useRef, type MutableRefObject } from "react";
+import { useVideoPlayer, VideoPlayer } from "expo-video";
 import Song from "@/types";
 import { useOnRepeatStore } from "@/hooks/stores/useOnRepeatStore";
+import { useAppState } from "@/hooks/common/useAppState";
+import {
+  createCachedVideoSource,
+  PREVIEW_BUFFER_OPTIONS,
+} from "@/lib/audio/videoPlayerConfig";
 
 function setPlayerCurrentTime(
   player: VideoPlayer | null | undefined,
@@ -12,125 +17,236 @@ function setPlayerCurrentTime(
   }
 }
 
+function setupOnRepeatVideoPlayer(
+  player: VideoPlayer,
+  shouldPlay: boolean,
+): void {
+  player.loop = true;
+  player.muted = true; // 動画は常に無音
+  player.keepScreenOnWhilePlaying = false;
+  player.bufferOptions = PREVIEW_BUFFER_OPTIONS;
+  if (!shouldPlay) {
+    player.pause();
+  }
+}
+
+function setupOnRepeatAudioPlayer(
+  player: VideoPlayer,
+  shouldPlay: boolean,
+): void {
+  player.loop = true;
+  player.keepScreenOnWhilePlaying = false;
+  player.bufferOptions = PREVIEW_BUFFER_OPTIONS;
+  if (!shouldPlay) {
+    player.pause();
+  }
+}
+
+function syncPlayback(
+  shouldPlay: boolean,
+  audioPlayer: VideoPlayer | null | undefined,
+  videoPlayer?: VideoPlayer | null | undefined,
+): void {
+  if (shouldPlay) {
+    videoPlayer?.play();
+    audioPlayer?.play();
+  } else {
+    videoPlayer?.pause();
+    audioPlayer?.pause();
+  }
+}
+
+function useShouldPlay(isVisible: boolean): {
+  shouldPlay: boolean;
+  shouldPlayRef: MutableRefObject<boolean>;
+} {
+  const appState = useAppState();
+  const shouldPlay = isVisible && appState === "active";
+  const shouldPlayRef = useRef(shouldPlay);
+
+  useEffect(() => {
+    shouldPlayRef.current = shouldPlay;
+  }, [shouldPlay]);
+
+  return { shouldPlay, shouldPlayRef };
+}
+
 /**
- * OnRepeat Player 用の再生制御フック
- *
- * 曲に動画がある場合は動画を再生します。
- * プレビュー機能として、ストアで事前に計算された位置から再生を開始します。
- *
- * @param song 再生する曲
- * @param isVisible この曲が現在表示されているかどうか
- * @param isPreloading この曲を事前にロードするかどうか
- * @returns player インスタンスと hasVideo フラグ
+ * 音声・動画プレイヤーの開始位置シーク・ロード待機（sourceLoad / statusChange）・
+ * AppState 連動の再生/停止を一元管理する内部フック。
+ */
+function useOnRepeatMediaSync(
+  songId: string,
+  isVisible: boolean,
+  isPreloading: boolean,
+  shouldPlay: boolean,
+  shouldPlayRef: MutableRefObject<boolean>,
+  audioPlayer: VideoPlayer | null | undefined,
+  videoPlayer?: VideoPlayer | null | undefined,
+) {
+  const startPercentage = useOnRepeatStore(
+    (state) => state.startPercentages[songId],
+  );
+
+  const hasSeekedRef = useRef(false);
+  const prevSongIdRef = useRef<string | null>(songId);
+
+  // 曲が変わったらシーク済みフラグをリセット
+  useEffect(() => {
+    if (prevSongIdRef.current !== songId) {
+      hasSeekedRef.current = false;
+      prevSongIdRef.current = songId;
+    }
+  }, [songId]);
+
+  // イベント駆動のプリフェッチ・シーク処理（200ms ポーリング撤廃）
+  useEffect(() => {
+    if (startPercentage === undefined) return;
+    if (!(isVisible || isPreloading) || !audioPlayer || hasSeekedRef.current) {
+      return;
+    }
+
+    const trySeek = (reportedDuration?: number): boolean => {
+      if (hasSeekedRef.current) return true;
+      const duration =
+        typeof reportedDuration === "number" && reportedDuration > 0
+          ? reportedDuration
+          : audioPlayer.duration;
+
+      if (duration && duration > 0) {
+        const seekPosition = duration * startPercentage;
+        setPlayerCurrentTime(videoPlayer, seekPosition);
+        setPlayerCurrentTime(audioPlayer, seekPosition);
+        hasSeekedRef.current = true;
+
+        if (shouldPlayRef.current) {
+          syncPlayback(true, audioPlayer, videoPlayer);
+        }
+        return true;
+      }
+      return false;
+    };
+
+    if (trySeek()) return;
+
+    if (typeof audioPlayer.addListener !== "function") {
+      return;
+    }
+
+    const subscriptions: { remove: () => void }[] = [];
+
+    const sourceLoadSub = audioPlayer.addListener("sourceLoad", (payload) => {
+      trySeek(payload?.duration);
+    });
+    if (sourceLoadSub && typeof sourceLoadSub.remove === "function") {
+      subscriptions.push(sourceLoadSub);
+    }
+
+    const statusChangeSub = audioPlayer.addListener(
+      "statusChange",
+      (payload) => {
+        if (payload?.status === "readyToPlay") {
+          trySeek();
+        } else if (payload?.status === "error") {
+          console.error("OnRepeat media load error:", payload?.error);
+          syncPlayback(false, audioPlayer, videoPlayer);
+        }
+      },
+    );
+    if (statusChangeSub && typeof statusChangeSub.remove === "function") {
+      subscriptions.push(statusChangeSub);
+    }
+
+    return () => {
+      subscriptions.forEach((sub) => sub.remove());
+    };
+  }, [
+    songId,
+    isVisible,
+    isPreloading,
+    shouldPlayRef,
+    videoPlayer,
+    audioPlayer,
+    startPercentage,
+  ]);
+
+  // 表示状態・AppState に連動した再生/一時停止制御（BG 音声リーク防止）
+  useEffect(() => {
+    if (shouldPlay) {
+      if (hasSeekedRef.current) {
+        syncPlayback(true, audioPlayer, videoPlayer);
+      }
+    } else {
+      syncPlayback(false, audioPlayer, videoPlayer);
+    }
+  }, [shouldPlay, videoPlayer, audioPlayer]);
+}
+
+/**
+ * 動画なし曲向けの OnRepeat 音声プレイヤーフック（ネイティブプレイヤー 1 個のみ生成）。
+ */
+export const useOnRepeatAudioPlayer = (
+  song: Song,
+  isVisible: boolean,
+  isPreloading: boolean = false,
+) => {
+  const { shouldPlay, shouldPlayRef } = useShouldPlay(isVisible);
+  const audioSource =
+    isVisible || isPreloading ? createCachedVideoSource(song.song_path) : null;
+
+  const audioPlayer = useVideoPlayer(audioSource, (p) => {
+    setupOnRepeatAudioPlayer(p, shouldPlayRef.current);
+  });
+
+  useOnRepeatMediaSync(
+    song.id,
+    isVisible,
+    isPreloading,
+    shouldPlay,
+    shouldPlayRef,
+    audioPlayer,
+    null,
+  );
+
+  return {
+    audioPlayer,
+  };
+};
+
+/**
+ * 動画あり曲向けの OnRepeat 動画＋音声プレイヤーフック。
  */
 export const useOnRepeatPlayer = (
   song: Song,
   isVisible: boolean,
-  isPreloading: boolean = false
+  isPreloading: boolean = false,
 ) => {
   const hasVideo = !!song.video_path;
-  const isVisibleRef = useRef(isVisible);
+  const { shouldPlay, shouldPlayRef } = useShouldPlay(isVisible);
 
-  useEffect(() => {
-    isVisibleRef.current = isVisible;
-  }, [isVisible]);
+  const videoSource =
+    hasVideo && (isVisible || isPreloading)
+      ? createCachedVideoSource(song.video_path)
+      : null;
+  const videoPlayer = useVideoPlayer(videoSource, (p) => {
+    setupOnRepeatVideoPlayer(p, shouldPlayRef.current);
+  });
 
-  // ストアから事前に計算された開始位置（パーセンテージ）を取得
-  const startPercentage = useOnRepeatStore(
-    (state) => state.startPercentages[song.id]
+  const audioSource =
+    isVisible || isPreloading ? createCachedVideoSource(song.song_path) : null;
+  const audioPlayer = useVideoPlayer(audioSource, (p) => {
+    setupOnRepeatAudioPlayer(p, shouldPlayRef.current);
+  });
+
+  useOnRepeatMediaSync(
+    song.id,
+    isVisible,
+    isPreloading,
+    shouldPlay,
+    shouldPlayRef,
+    audioPlayer,
+    videoPlayer,
   );
-
-  const hasSeekedRef = useRef(false);
-  const prevSongIdRef = useRef<string | null>(song.id);
-
-  // 動画プレイヤー (isVisible または isPreloading の場合にリソースを確保)
-  const videoPlayerSource = hasVideo && (isVisible || isPreloading) ? song.video_path : null;
-  const videoPlayerArr = useVideoPlayer(
-    videoPlayerSource as VideoSource | null,
-    (p) => {
-      p.loop = true;
-      p.muted = true; // 動画は常に無音
-      if (!isVisibleRef.current) {
-        p.pause();
-      }
-    },
-  );
-  // useVideoPlayer returns an array or object depending on version, but badwave project seems to use it as an object based on previous code.
-  // Wait, line 26 in original code: const videoPlayer = useVideoPlayer(...)
-  const videoPlayer = videoPlayerArr;
-
-  // 音声用プレイヤー (isVisible または isPreloading の場合にリソースを確保)
-  const audioPlayerSource = (isVisible || isPreloading) ? song.song_path : null;
-  const audioPlayer = useVideoPlayer(
-    audioPlayerSource as VideoSource | null,
-    (p) => {
-      p.loop = true;
-      if (!isVisibleRef.current) {
-        p.pause();
-      }
-    },
-  );
-
-  // 曲が変わったら再生位置の記憶をリセット（シーク処理より前に実行）
-  useEffect(() => {
-    if (prevSongIdRef.current !== song.id) {
-      hasSeekedRef.current = false;
-      prevSongIdRef.current = song.id;
-    }
-  }, [song.id]);
-
-  // プリフェッチ・シーク処理 (両方のプレイヤーを同期)
-  useEffect(() => {
-    // startPercentageがない（ストアが初期化されていない）場合は何もしない
-    if (startPercentage === undefined) return;
-
-    // ロードされたら指定の位置にシーク
-    if ((isVisible || isPreloading) && audioPlayer && !hasSeekedRef.current) {
-      const trySeek = () => {
-        const duration = audioPlayer.duration;
-        if (duration && duration > 0) {
-          const seekPosition = duration * startPercentage;
-
-          setPlayerCurrentTime(videoPlayer, seekPosition);
-          setPlayerCurrentTime(audioPlayer, seekPosition);
-          hasSeekedRef.current = true;
-
-          // 表示中の場合は再生開始
-          if (isVisibleRef.current) {
-            if (videoPlayer) videoPlayer.play();
-            audioPlayer.play();
-          }
-          return true;
-        }
-        return false;
-      };
-
-      if (trySeek()) return;
-
-      const interval = setInterval(() => {
-        if (trySeek()) clearInterval(interval);
-      }, 200);
-
-      const timeout = setTimeout(() => clearInterval(interval), 10000);
-      return () => {
-        clearInterval(interval);
-        clearTimeout(timeout);
-      };
-    }
-  }, [song.id, isVisible, isPreloading, videoPlayer, audioPlayer, startPercentage]);
-
-  // 再生・一時停止制御
-  useEffect(() => {
-    if (isVisible) {
-      if (hasSeekedRef.current) {
-        if (videoPlayer) videoPlayer.play();
-        audioPlayer.play();
-      }
-    } else {
-      if (videoPlayer) videoPlayer.pause();
-      audioPlayer.pause();
-    }
-  }, [isVisible, videoPlayer, audioPlayer]);
 
   return {
     player: videoPlayer,

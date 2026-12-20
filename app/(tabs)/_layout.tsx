@@ -21,6 +21,7 @@ export default function TabLayout() {
       {showHeader && <Header />}
       <Tabs
         screenOptions={{
+          freezeOnBlur: true,
           tabBarPosition: "bottom",
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.text,

@@ -1,12 +1,10 @@
-import { useEffect, useState, memo } from "react";
+import { useEffect, memo } from "react";
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   Dimensions,
-  AppState,
-  AppStateStatus,
 } from "react-native";
 import MarqueeText from "@/components/common/MarqueeText";
 import Animated, {
@@ -19,13 +17,14 @@ import { Image } from "expo-image";
 import { Play, Pause } from "lucide-react-native";
 import Song, { ThemeColors } from "@/types";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
-import { useProgress } from "@rntp/player";
+import { usePlaybackProgress } from "@/hooks/audio/usePlaybackProgress";
 import { ANIMATION_DURATION, SPRING_CONFIG } from "@/constants";
 import { FONTS } from "@/constants/theme";
 
 interface MiniPlayerProps {
   currentSong: Song;
   isPlaying: boolean;
+  isActive?: boolean;
   onPlayPause: () => void;
   onPress: () => void;
 }
@@ -35,6 +34,7 @@ const { width } = Dimensions.get("window");
 function ModernMiniPlayer({
   currentSong,
   isPlaying,
+  isActive = true,
   onPlayPause,
   onPress,
 }: MiniPlayerProps) {
@@ -109,45 +109,55 @@ function ModernMiniPlayer({
 
         {/* Floating Glowing Progress Bar */}
         <View style={styles.progressBarContainer}>
-          <MiniPlayerProgressBar colors={colors} />
+          <MiniPlayerProgressBar
+            colors={colors}
+            isPlaying={isPlaying}
+            isActive={isActive}
+          />
         </View>
       </View>
     </Animated.View>
   );
 }
 
-const MiniPlayerProgressBar = memo(({ colors }: { colors: ThemeColors }) => {
-  const [appState, setAppState] = useState<AppStateStatus>(
-    AppState.currentState,
-  );
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (nextAppState) => {
-      setAppState(nextAppState);
+const MiniPlayerProgressBar = memo(
+  ({
+    colors,
+    isPlaying,
+    isActive,
+  }: {
+    colors: ThemeColors;
+    isPlaying: boolean;
+    isActive: boolean;
+  }) => {
+    const { position, duration } = usePlaybackProgress({
+      intervalMs: 500,
+      enabled: isActive,
+      isPlaying,
     });
-    return () => {
-      subscription.remove();
-    };
-  }, []);
+    const safeDuration =
+      Number.isFinite(duration) && duration > 0 ? duration : 0;
+    const clampedPosition =
+      safeDuration > 0 && Number.isFinite(position)
+        ? Math.min(Math.max(position, 0), safeDuration)
+        : 0;
+    const progressWidth =
+      safeDuration > 0 ? (clampedPosition / safeDuration) * (width - 16) : 0;
 
-  // バックグラウンド時は更新間隔を広げてリソース消費を抑える
-  const updateInterval = appState === "active" ? 0.5 : 5;
-  const { position, duration } = useProgress(updateInterval);
-  const progressWidth = duration > 0 ? (position / duration) * (width - 16) : 0;
-
-  return (
-    <View
-      style={[
-        styles.progressBar,
-        {
-          width: progressWidth,
-          backgroundColor: colors.primary,
-          shadowColor: colors.primary,
-        },
-      ]}
-    />
-  );
-});
+    return (
+      <View
+        style={[
+          styles.progressBar,
+          {
+            width: progressWidth,
+            backgroundColor: colors.primary,
+            shadowColor: colors.primary,
+          },
+        ]}
+      />
+    );
+  },
+);
 
 const styles = StyleSheet.create({
   container: {
@@ -235,6 +245,7 @@ const styles = StyleSheet.create({
 export default memo(ModernMiniPlayer, (prevProps, nextProps) => {
   return (
     prevProps.currentSong.id === nextProps.currentSong.id &&
-    prevProps.isPlaying === nextProps.isPlaying
+    prevProps.isPlaying === nextProps.isPlaying &&
+    prevProps.isActive === nextProps.isActive
   );
 });

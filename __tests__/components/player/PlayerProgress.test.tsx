@@ -2,11 +2,21 @@ import React from "react";
 import { render, fireEvent, act } from "@testing-library/react-native";
 import { AppState, AppStateStatus } from "react-native";
 import PlayerProgress from "@/components/player/PlayerProgress";
-import { useProgress } from "@rntp/player";
+import TrackPlayer, { useIsPlaying } from "@rntp/player";
 
 // Mock dependencies
 jest.mock("@rntp/player", () => ({
-  useProgress: jest.fn(),
+  __esModule: true,
+  default: {
+    getProgress: jest.fn(),
+    addEventListener: jest.fn(() => ({ remove: jest.fn() })),
+  },
+  useIsPlaying: jest.fn(() => false),
+  Event: {
+    IsPlayingChanged: "event.is-playing-changed",
+    PlaybackStateChanged: "event.playback-state-changed",
+    MediaItemTransition: "event.media-item-transition",
+  },
 }));
 
 jest.mock("@/hooks/stores/useThemeStore", () => ({
@@ -30,41 +40,60 @@ jest.mock("@react-native-community/slider", () => {
 });
 
 describe("PlayerProgress", () => {
-  let appStateCallback: ((state: AppStateStatus) => void) | null = null;
+  let appStateListeners: Array<(state: AppStateStatus) => void> = [];
+  let addEventListenerSpy: jest.SpyInstance;
+  const initialAppState = AppState.currentState;
 
   beforeEach(() => {
+    jest.useFakeTimers();
     jest.clearAllMocks();
-    (useProgress as jest.Mock).mockReturnValue({
+    appStateListeners = [];
+    (useIsPlaying as jest.Mock).mockReturnValue(false);
+    (TrackPlayer.getProgress as jest.Mock).mockReturnValue({
       position: 0,
       duration: 100,
+      buffered: 0,
     });
 
-    // Default mock for AppState
-    jest
+    addEventListenerSpy = jest
       .spyOn(AppState, "addEventListener")
       .mockImplementation((_, callback) => {
-        appStateCallback = callback;
-        return { remove: jest.fn() } as any;
+        appStateListeners.push(callback);
+        return {
+          remove: jest.fn(() => {
+            const idx = appStateListeners.indexOf(callback);
+            if (idx !== -1) appStateListeners.splice(idx, 1);
+          }),
+        } as any;
       });
     Object.defineProperty(AppState, "currentState", {
       value: "active",
       writable: true,
+      configurable: true,
     });
   });
 
+  afterEach(() => {
+    addEventListenerSpy.mockRestore();
+    Object.defineProperty(AppState, "currentState", {
+      value: initialAppState,
+      writable: true,
+      configurable: true,
+    });
+    jest.useRealTimers();
+  });
+
   it("renders correctly with current position and duration", () => {
-    (useProgress as jest.Mock).mockReturnValue({
-      position: 60, // 1 minute
-      duration: 180, // 3 minutes
+    (TrackPlayer.getProgress as jest.Mock).mockReturnValue({
+      position: 60,
+      duration: 180,
+      buffered: 0,
     });
 
-    const onSeek = jest.fn();
     const { getByText, getByTestId } = render(
-      <PlayerProgress onSeek={onSeek} />,
+      <PlayerProgress onSeek={jest.fn()} isPlaying={false} />,
     );
 
-    // formatTime(60 * 1000) should be "01:00" or similar
-    // formatTime(180 * 1000) should be "03:00"
     expect(getByText(/1:00|01:00/)).toBeTruthy();
     expect(getByText(/3:00|03:00/)).toBeTruthy();
 
@@ -73,46 +102,74 @@ describe("PlayerProgress", () => {
     expect(slider.props.maximumValue).toBe(180000);
   });
 
-  it("calls onSeek when slider value changes", () => {
-    (useProgress as jest.Mock).mockReturnValue({
-      position: 0,
-      duration: 100,
+  it("calls onSeek and optimistically updates slider and time while paused", () => {
+    (TrackPlayer.getProgress as jest.Mock).mockReturnValue({
+      position: 10,
+      duration: 180,
+      buffered: 0,
     });
 
     const onSeek = jest.fn();
-    const { getByTestId } = render(<PlayerProgress onSeek={onSeek} />);
+    const { getByTestId, getByText } = render(
+      <PlayerProgress onSeek={onSeek} isPlaying={false} />,
+    );
 
     const slider = getByTestId("seek-slider");
+    fireEvent(slider, "onSlidingComplete", 75000);
 
-    // Simulate slider complete
-    fireEvent(slider, "onSlidingComplete", 50000);
-
-    expect(onSeek).toHaveBeenCalledWith(50000);
+    expect(onSeek).toHaveBeenCalledWith(75000);
+    expect(getByTestId("seek-slider").props.value).toBe(75000);
+    expect(getByText(/1:15|01:15/)).toBeTruthy();
   });
 
-  it("changes update interval based on AppState", () => {
-    const { rerender } = render(<PlayerProgress onSeek={jest.fn()} />);
+  it("does not poll when paused", () => {
+    render(<PlayerProgress onSeek={jest.fn()} isPlaying={false} />);
+    expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(1);
 
-    // Initially active, interval should be 0.2 (秒)
-    expect(useProgress).toHaveBeenCalledWith(0.2);
-
-    // Change to background
     act(() => {
-      if (appStateCallback) appStateCallback("background");
+      jest.advanceTimersByTime(5000);
     });
+    expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(1);
+  });
 
-    // Component should re-render with new interval
-    rerender(<PlayerProgress onSeek={jest.fn()} />);
+  it("polls every 200ms while playing and active, stops in background, and syncs on resume", () => {
+    render(<PlayerProgress onSeek={jest.fn()} isPlaying={true} />);
+    expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(1);
 
-    expect(useProgress).toHaveBeenCalledWith(5);
-
-    // Change back to active
     act(() => {
-      if (appStateCallback) appStateCallback("active");
+      jest.advanceTimersByTime(400);
     });
+    expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(3);
 
-    rerender(<PlayerProgress onSeek={jest.fn()} />);
+    (TrackPlayer.getProgress as jest.Mock).mockClear();
+    act(() => {
+      appStateListeners.forEach((cb) => cb("background"));
+    });
+    act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+    expect(TrackPlayer.getProgress).not.toHaveBeenCalled();
 
-    expect(useProgress).toHaveBeenLastCalledWith(0.2);
+    act(() => {
+      appStateListeners.forEach((cb) => cb("active"));
+    });
+    expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not poll when isActive is false", () => {
+    render(
+      <PlayerProgress onSeek={jest.fn()} isPlaying={true} isActive={false} />,
+    );
+    expect(TrackPlayer.getProgress).not.toHaveBeenCalled();
+
+    act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+    expect(TrackPlayer.getProgress).not.toHaveBeenCalled();
   });
 });

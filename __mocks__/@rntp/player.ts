@@ -21,6 +21,7 @@ const mockTrackPlayer = {
   insertMediaItems: jest.fn(),
   removeMediaItems: jest.fn(),
   clear: jest.fn(),
+  clearCache: jest.fn(),
   skipToNext: jest.fn(),
   skipToPrevious: jest.fn(),
   skipToIndex: jest.fn(),
@@ -31,7 +32,7 @@ const mockTrackPlayer = {
   getPlaybackState: jest.fn().mockReturnValue("ready"),
   getProgress: jest
     .fn()
-    .mockReturnValue({ position: 0, duration: 0, buffered: 0 }),
+    .mockReturnValue({ position: 0, duration: 0, buffered: 0, cached: 0 }),
   // イベント
   addEventListener: jest.fn().mockReturnValue({ remove: jest.fn() }),
 };
@@ -45,6 +46,7 @@ export const useProgress = jest.fn().mockReturnValue({
   position: 0,
   duration: 0,
   buffered: 0,
+  cached: 0,
 });
 export const usePlaybackState = jest.fn().mockReturnValue("ready");
 
@@ -65,6 +67,8 @@ export const PlaybackState = {
 
 export const Event = {
   PlaybackState: "playback-state",
+  PlaybackStateChanged: "event.playback-state-changed",
+  IsPlayingChanged: "event.is-playing-changed",
   PlaybackError: "playback-error",
   PlaybackQueueEnded: "playback-queue-ended",
   MediaItemTransition: "media-item-transition",

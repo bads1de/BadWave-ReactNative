@@ -3,7 +3,7 @@ import { render, fireEvent, act } from "@testing-library/react-native";
 import { AppState, AppStateStatus } from "react-native";
 import MiniPlayer from "@/components/player/MiniPlayer";
 import { Play, Pause } from "lucide-react-native";
-import { useProgress } from "@rntp/player";
+import TrackPlayer from "@rntp/player";
 
 // @expo/vector-iconsのモック
 jest.mock("@expo/vector-icons", () => {
@@ -748,15 +748,16 @@ describe("MiniPlayer", () => {
     });
   });
 
-  describe("AppState による進捗更新間隔の制御", () => {
-    let appStateCallback: ((state: AppStateStatus) => void) | null = null;
+  describe("AppState・再生状態・isActive による進捗ポーリング制御", () => {
+    let appStateListeners: Array<(state: AppStateStatus) => void> = [];
     let addEventListenerSpy: jest.SpyInstance;
     const initialAppState = AppState.currentState;
 
     beforeEach(() => {
-      appStateCallback = null;
-      (useProgress as jest.Mock).mockClear();
-      (useProgress as jest.Mock).mockReturnValue({
+      jest.useFakeTimers();
+      appStateListeners = [];
+      (TrackPlayer.getProgress as jest.Mock).mockClear();
+      (TrackPlayer.getProgress as jest.Mock).mockReturnValue({
         position: 30,
         duration: 180,
         buffered: 0,
@@ -764,8 +765,13 @@ describe("MiniPlayer", () => {
       addEventListenerSpy = jest
         .spyOn(AppState, "addEventListener")
         .mockImplementation((_, callback) => {
-          appStateCallback = callback;
-          return { remove: jest.fn() } as any;
+          appStateListeners.push(callback);
+          return {
+            remove: jest.fn(() => {
+              const idx = appStateListeners.indexOf(callback);
+              if (idx !== -1) appStateListeners.splice(idx, 1);
+            }),
+          } as any;
         });
       Object.defineProperty(AppState, "currentState", {
         value: "active",
@@ -781,21 +787,56 @@ describe("MiniPlayer", () => {
         writable: true,
         configurable: true,
       });
+      jest.useRealTimers();
     });
 
-    it("active 時は 0.5 秒、background 遷移時は 5 秒間隔で useProgress が呼ばれること", () => {
-      renderMiniPlayer();
-      expect(useProgress).toHaveBeenCalledWith(0.5);
+    it("isPlaying=false では初回読み取り後に時間経過してもポーリングされない", () => {
+      renderMiniPlayer({ isPlaying: false });
+      expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(1);
 
       act(() => {
-        if (appStateCallback) appStateCallback("background");
+        jest.advanceTimersByTime(5000);
       });
-      expect(useProgress).toHaveBeenLastCalledWith(5);
+      expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(1);
+    });
+
+    it("isPlaying=true かつ active では 500ms 間隔でポーリングされ、background で完全停止・active 復帰で同期再開する", () => {
+      renderMiniPlayer({ isPlaying: true });
+      expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(1);
 
       act(() => {
-        if (appStateCallback) appStateCallback("active");
+        jest.advanceTimersByTime(1000);
       });
-      expect(useProgress).toHaveBeenLastCalledWith(0.5);
+      expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(3);
+
+      (TrackPlayer.getProgress as jest.Mock).mockClear();
+      act(() => {
+        appStateListeners.forEach((cb) => cb("background"));
+      });
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(TrackPlayer.getProgress).not.toHaveBeenCalled();
+
+      act(() => {
+        appStateListeners.forEach((cb) => cb("active"));
+      });
+      expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        jest.advanceTimersByTime(500);
+      });
+      expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(2);
+    });
+
+    it("isActive=false（OnRepeatPlayer 被覆時）ではポーリングが停止する", () => {
+      renderMiniPlayer({ isPlaying: true, isActive: false });
+      expect(TrackPlayer.getProgress).not.toHaveBeenCalled();
+
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(TrackPlayer.getProgress).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,10 +1,12 @@
 import React from "react";
-import { render } from "@testing-library/react-native";
+import { render, fireEvent } from "@testing-library/react-native";
 import OnRepeatPlayerItem from "@/components/onRepeat/player/OnRepeatPlayerItem";
+import {
+  useOnRepeatPlayer,
+  useOnRepeatAudioPlayer,
+} from "@/hooks/audio/useOnRepeatPlayer";
 import Song from "@/types";
 
-// expo-video をモック
-// expo-video をモック
 jest.mock("expo-video", () => ({
   VideoView: "VideoView",
   useVideoPlayer: jest.fn(() => ({
@@ -14,55 +16,24 @@ jest.mock("expo-video", () => ({
   })),
 }));
 
-// useOnRepeatPlayer をモック
 jest.mock("@/hooks/audio/useOnRepeatPlayer", () => ({
   useOnRepeatPlayer: jest.fn(() => ({
     player: { play: jest.fn(), pause: jest.fn() },
+    audioPlayer: { play: jest.fn(), pause: jest.fn() },
     hasVideo: true,
+  })),
+  useOnRepeatAudioPlayer: jest.fn(() => ({
+    audioPlayer: { play: jest.fn(), pause: jest.fn() },
   })),
 }));
 
-// フックのモック
-jest.mock("@/hooks/data/useLikeStatus", () => ({
-  useLikeStatus: jest.fn(() => ({ isLiked: false, isLoading: false })),
-}));
-
-jest.mock("@/hooks/mutations/useLikeMutation", () => ({
-  useLikeMutation: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
-}));
-
-jest.mock("@/hooks/audio/useAudioPlayer", () => ({
-  useAudioPlayer: jest.fn(() => ({ togglePlayPause: jest.fn() })),
-  usePlayControls: jest.fn(() => ({ togglePlayPause: jest.fn() })),
-}));
-
-const mockClose = jest.fn();
-const mockState = {
-  songs: [],
-  close: mockClose,
-};
-jest.mock("@/hooks/stores/useOnRepeatStore", () => ({
-  useOnRepeatStore: jest.fn((selector) =>
-    selector ? selector(mockState) : mockState,
-  ),
-}));
-
-jest.mock("@/providers/AuthProvider", () => ({
-  useAuth: jest.fn(() => ({ session: { user: { id: "user1" } } })),
-}));
-
-jest.mock("@/hooks/common/useNetworkStatus", () => ({
-  useNetworkStatus: jest.fn(() => ({ isOnline: true })),
-}));
-
-jest.mock("react-native-toast-message", () => ({
-  show: jest.fn(),
-}));
-
-// OnRepeatPlayerControls をモック
 jest.mock("@/components/onRepeat/player/OnRepeatPlayerControls", () => {
-  const { View } = require("react-native");
-  return () => <View testID="on-repeat-player-controls" />;
+  const { TouchableOpacity, Text } = require("react-native");
+  return ({ onPlayFull }: { onPlayFull?: () => void }) => (
+    <TouchableOpacity testID="on-repeat-player-controls" onPress={onPlayFull}>
+      <Text>Play Full</Text>
+    </TouchableOpacity>
+  );
 });
 
 describe("OnRepeatPlayerItem", () => {
@@ -77,46 +48,101 @@ describe("OnRepeatPlayerItem", () => {
     created_at: "2024-01-01",
   };
 
+  const mockSongAudioOnly: Song = {
+    ...mockSongWithVideo,
+    id: "2",
+    video_path: undefined,
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
   describe("基本的なレンダリング", () => {
-    it("曲のタイトルを表示すること", () => {
+    it("曲のタイトルとアーティスト名を表示する", () => {
       const { getByText } = render(
         <OnRepeatPlayerItem song={mockSongWithVideo} isVisible={true} />,
       );
       expect(getByText("Test Song")).toBeTruthy();
-    });
-
-    it("アーティスト名を表示すること", () => {
-      const { getByText } = render(
-        <OnRepeatPlayerItem song={mockSongWithVideo} isVisible={true} />,
-      );
       expect(getByText("Test Artist")).toBeTruthy();
     });
   });
 
-  describe("動画/画像の表示", () => {
-    it("動画付きの曲の場合、VideoView を表示すること", () => {
-      // useOnRepeatPlayer が hasVideo: true を返すようにモック
-      const { useOnRepeatPlayer } = require("@/hooks/audio/useOnRepeatPlayer");
-      useOnRepeatPlayer.mockReturnValue({
-        player: { play: jest.fn(), pause: jest.fn() },
-        hasVideo: true,
-      });
-
-      const { UNSAFE_getByType } = render(
-        <OnRepeatPlayerItem song={mockSongWithVideo} isVisible={true} />,
+  describe("プレイヤーマウント最小化と memo 比較", () => {
+    it("isVisible=false, isPreloading=false では動画・音声プレイヤーフックを一切呼ばない", () => {
+      const { UNSAFE_queryByType } = render(
+        <OnRepeatPlayerItem
+          song={mockSongWithVideo}
+          isVisible={false}
+          isPreloading={false}
+        />,
       );
 
-      // VideoViewがレンダリングされることを確認
-      expect(UNSAFE_getByType("VideoView" as any)).toBeTruthy();
+      expect(useOnRepeatPlayer).not.toHaveBeenCalled();
+      expect(useOnRepeatAudioPlayer).not.toHaveBeenCalled();
+      expect(UNSAFE_queryByType("VideoView" as any)).toBeNull();
+    });
+
+    it("isPreloading が false → true → false に遷移したとき memo が更新を許可して起動・解放する", () => {
+      const { rerender, UNSAFE_queryByType } = render(
+        <OnRepeatPlayerItem
+          song={mockSongWithVideo}
+          isVisible={false}
+          isPreloading={false}
+        />,
+      );
+      expect(useOnRepeatPlayer).not.toHaveBeenCalled();
+
+      rerender(
+        <OnRepeatPlayerItem
+          song={mockSongWithVideo}
+          isVisible={false}
+          isPreloading={true}
+        />,
+      );
+      expect(useOnRepeatPlayer).toHaveBeenCalledTimes(1);
+      expect(UNSAFE_queryByType("VideoView" as any)).toBeTruthy();
+
+      rerender(
+        <OnRepeatPlayerItem
+          song={mockSongWithVideo}
+          isVisible={false}
+          isPreloading={false}
+        />,
+      );
+      expect(UNSAFE_queryByType("VideoView" as any)).toBeNull();
+    });
+
+    it("動画なしの曲で表示中のときは useOnRepeatAudioPlayer のみ呼び、VideoView を描画しない", () => {
+      const { UNSAFE_queryByType } = render(
+        <OnRepeatPlayerItem
+          song={mockSongAudioOnly}
+          isVisible={true}
+          isPreloading={true}
+        />,
+      );
+
+      expect(useOnRepeatPlayer).not.toHaveBeenCalled();
+      expect(useOnRepeatAudioPlayer).toHaveBeenCalledTimes(1);
+      expect(UNSAFE_queryByType("VideoView" as any)).toBeNull();
     });
   });
 
   describe("コントロールボタン", () => {
-    it("OnRepeatPlayerControls を表示すること", () => {
+    it("OnRepeatPlayerControls を表示し、押下時に onPlayFull(song) を呼び出す", () => {
+      const onPlayFull = jest.fn();
       const { getByTestId } = render(
-        <OnRepeatPlayerItem song={mockSongWithVideo} isVisible={true} />,
+        <OnRepeatPlayerItem
+          song={mockSongWithVideo}
+          isVisible={true}
+          onPlayFull={onPlayFull}
+        />,
       );
-      expect(getByTestId("on-repeat-player-controls")).toBeTruthy();
+
+      const controls = getByTestId("on-repeat-player-controls");
+      expect(controls).toBeTruthy();
+      fireEvent.press(controls);
+      expect(onPlayFull).toHaveBeenCalledWith(mockSongWithVideo);
     });
   });
 });

@@ -5,6 +5,8 @@ import { useStorageInfo } from "@/hooks/common/useStorageInfo";
 import { getOfflineStorageService } from "@/hooks/audio/TrackPlayer/utils";
 import { mmkvPersister } from "@/lib/storage/mmkv-persister";
 import { CACHED_QUERIES } from "@/constants";
+import TrackPlayer from "@rntp/player";
+import { clearVideoCacheAsync } from "expo-video";
 
 // モックの設定
 jest.mock("@/hooks/audio/TrackPlayer/utils", () => ({
@@ -137,7 +139,7 @@ describe("useStorageInfo", () => {
     });
   });
 
-  it("should clear query cache and persisted MMKV cache when clearQueryCache is called", async () => {
+  it("should clear query cache, MMKV, audio cache, and video cache when clearQueryCache is called", async () => {
     mockOfflineStorageService.getDownloadedSongsSize.mockResolvedValue(0);
     mockOfflineStorageService.getDownloadedSongs.mockResolvedValue([]);
 
@@ -155,6 +157,31 @@ describe("useStorageInfo", () => {
 
     expect(clearSpy).toHaveBeenCalled();
     expect(mmkvPersister.removeClient).toHaveBeenCalledTimes(1);
+    expect(TrackPlayer.clearCache).toHaveBeenCalledTimes(1);
+    expect(clearVideoCacheAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("clearCache / clearVideoCacheAsync が失敗しても clearQueryCache はクラッシュしない", async () => {
+    mockOfflineStorageService.getDownloadedSongsSize.mockResolvedValue(0);
+    mockOfflineStorageService.getDownloadedSongs.mockResolvedValue([]);
+    (TrackPlayer.clearCache as jest.Mock).mockImplementationOnce(() => {
+      throw new Error("Audio cache error");
+    });
+    (clearVideoCacheAsync as jest.Mock).mockRejectedValueOnce(
+      new Error("Active video player"),
+    );
+
+    const { result } = renderHook(() => useStorageInfo(), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    expect(() => {
+      act(() => {
+        result.current.clearQueryCache();
+      });
+    }).not.toThrow();
   });
 
   it("should handle errors gracefully", async () => {

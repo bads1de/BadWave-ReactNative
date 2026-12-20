@@ -179,4 +179,22 @@ describe("SpotlightItem - ミュートボタン", () => {
     );
     expect(mockPlayer.muted).toBe(true);
   });
+
+  it("visibleIndex から前後 1 件以内のみ動画をマウントし、2 件以上離れたアイテムでは useSpotlightPlayer を呼ばない", () => {
+    const { useSpotlightPlayer } = require("@/hooks/audio/useSpotlightPlayer");
+    useSpotlightPlayer.mockClear();
+
+    const near = render(
+      <SpotlightItem item={mockSpotlight} index={1} isParentFocused={true} />,
+    );
+    expect(useSpotlightPlayer).toHaveBeenCalledTimes(1);
+    expect(near.UNSAFE_queryByType("VideoView" as any)).toBeTruthy();
+
+    useSpotlightPlayer.mockClear();
+    const far = render(
+      <SpotlightItem item={mockSpotlight} index={2} isParentFocused={true} />,
+    );
+    expect(useSpotlightPlayer).not.toHaveBeenCalled();
+    expect(far.UNSAFE_queryByType("VideoView" as any)).toBeNull();
+  });
 });

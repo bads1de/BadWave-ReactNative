@@ -77,6 +77,11 @@ jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: "SafeAreaView",
   useSafeAreaInsets: jest.fn(() => ({ top: 0, bottom: 0, left: 0, right: 0 })),
 }));
+const mockUseIsFocused = jest.fn(() => true);
+jest.mock("expo-router/react-navigation", () => ({
+  ...jest.requireActual("@react-navigation/native"),
+  useIsFocused: () => mockUseIsFocused(),
+}));
 jest.mock("expo-router", () => ({
   useRouter: jest.fn(),
   useFocusEffect: jest.fn((fn) => fn()),
@@ -121,6 +126,7 @@ describe("SongDetailScreen", () => {
     });
     useRouter.mockReturnValue({ back: jest.fn() });
     useLocalSearchParams.mockReturnValue({ songId: "test-song-id" });
+    mockUseIsFocused.mockReturnValue(true);
   });
 
   const wrapper = ({ children }: any) => (
@@ -241,5 +247,73 @@ describe("SongDetailScreen", () => {
     expect(heroImage.props.recyclingKey).toBe(mockSong.id);
     expect(heroImage.props.cachePolicy).toBe("memory-disk");
     expect(heroImage.props.priority).toBe("high");
+  });
+
+  it("非フォーカス時は再生中トラックでも Lyric に isCurrentTrack=false を渡す", () => {
+    mockUseIsFocused.mockReturnValue(false);
+    const mockSong = {
+      id: "test-song-id",
+      user_id: "user-1",
+      title: "Test Song",
+      author: "Test Artist",
+      image_path: "https://example.com/img.jpg",
+      song_path: "https://example.com/song.mp3",
+      lyrics: "Line 1\nLine 2",
+      genre: "Pop",
+      count: "10",
+      like_count: "5",
+      created_at: "2024-01-01T00:00:00Z",
+    };
+    useGetLocalSongById.mockReturnValue({
+      data: mockSong,
+      isLoading: false,
+      error: null,
+    });
+    useAudioStore.mockImplementation((selector: any) =>
+      selector({ currentSong: mockSong, repeatMode: 0, shuffle: false }),
+    );
+
+    render(<SongDetailScreen />, { wrapper });
+
+    expect(mockLyric).toHaveBeenCalledWith(
+      expect.objectContaining({ isCurrentTrack: false }),
+    );
+  });
+
+  it("useIsPlaying による再生状態変更時に再生ボタンのみ更新され、画面本体は再レンダーしない", () => {
+    const { fireEvent } = require("@testing-library/react-native");
+    const mockTogglePlayPause = jest.fn();
+    const { usePlayControls } = require("@/hooks/audio/useAudioPlayer");
+    usePlayControls.mockReturnValue({ togglePlayPause: mockTogglePlayPause });
+
+    const mockSong = {
+      id: "test-song-id",
+      user_id: "user-1",
+      title: "Test Song",
+      author: "Test Artist",
+      image_path: "https://example.com/img.jpg",
+      song_path: "https://example.com/song.mp3",
+      lyrics: "Line 1\nLine 2",
+      genre: "Pop",
+      count: "10",
+      like_count: "5",
+      created_at: "2024-01-01T00:00:00Z",
+    };
+    useGetLocalSongById.mockReturnValue({
+      data: mockSong,
+      isLoading: false,
+      error: null,
+    });
+    useAudioStore.mockImplementation((selector: any) =>
+      selector({ currentSong: mockSong, repeatMode: 0, shuffle: false }),
+    );
+
+    const { getByTestId } = render(<SongDetailScreen />, { wrapper });
+    fireEvent.press(getByTestId("song-detail-play-button"));
+
+    expect(mockTogglePlayPause).toHaveBeenCalledWith(mockSong);
+    // SongDetailScreen 本体からは useIsPlaying を呼ばず、子ボタンでのみ購読する
+    expect(useIsPlaying).toHaveBeenCalledTimes(1);
+    expect(useGetLocalSongById).toHaveBeenCalledTimes(1);
   });
 });

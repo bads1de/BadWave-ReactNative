@@ -1,32 +1,58 @@
 import React from "react";
-import { render, fireEvent } from "@testing-library/react-native";
+import { render, fireEvent, waitFor } from "@testing-library/react-native";
 import OnRepeatPlayer from "@/components/onRepeat/player/OnRepeatPlayer";
 import { useOnRepeatStore } from "@/hooks/stores/useOnRepeatStore";
+import { usePlayControls } from "@/hooks/audio/useAudioPlayer";
 import Song from "@/types";
 
-// FlashList をモック
+const mockTogglePlayPause = jest.fn().mockResolvedValue(true);
+
+jest.mock("@/hooks/audio/useAudioPlayer", () => ({
+  usePlayControls: jest.fn(() => ({
+    togglePlayPause: mockTogglePlayPause,
+  })),
+}));
+
+jest.mock("react-native-toast-message", () => ({
+  show: jest.fn(),
+}));
+
 jest.mock("@shopify/flash-list", () => {
+  const React = require("react");
   const { View } = require("react-native");
   return {
     FlashList: ({ data, renderItem }: any) => (
       <View testID="flash-list">
-        {data.map((item: any, index: number) => renderItem({ item, index }))}
+        {data.map((item: any, index: number) => (
+          <React.Fragment key={item.id}>
+            {renderItem({ item, index })}
+          </React.Fragment>
+        ))}
       </View>
     ),
   };
 });
 
-// OnRepeatPlayerItem をモック
 jest.mock("@/components/onRepeat/player/OnRepeatPlayerItem", () => {
-  const { View, Text } = require("react-native");
-  return ({ song, isVisible }: { song: Song; isVisible: boolean }) => (
+  const { View, Text, TouchableOpacity } = require("react-native");
+  return ({
+    song,
+    onPlayFull,
+  }: {
+    song: Song;
+    isVisible: boolean;
+    onPlayFull?: (song: Song) => void;
+  }) => (
     <View testID={`on-repeat-player-item-${song.id}`}>
       <Text>{song.title}</Text>
+      <TouchableOpacity
+        testID={`play-full-${song.id}`}
+        onPress={() => onPlayFull?.(song)}
+      />
     </View>
   );
 });
 
-// expo-blur をモック
 jest.mock("expo-blur", () => {
   const { View } = require("react-native");
   return {
@@ -59,7 +85,7 @@ describe("OnRepeatPlayer", () => {
   ];
 
   beforeEach(() => {
-    // ストアを初期化
+    jest.clearAllMocks();
     useOnRepeatStore.getState().close();
   });
 
@@ -70,7 +96,6 @@ describe("OnRepeatPlayer", () => {
     });
 
     it("isVisible が true の場合、画面を表示すること", () => {
-      // ストアを開いた状態にする
       useOnRepeatStore.getState().open(mockSongs, 0);
 
       const { getByTestId } = render(<OnRepeatPlayer />);
@@ -89,24 +114,37 @@ describe("OnRepeatPlayer", () => {
     it("閉じるボタン押下時に画面が閉じること", () => {
       useOnRepeatStore.getState().open(mockSongs, 0);
 
-      const { getByTestId, queryByTestId } = render(<OnRepeatPlayer />);
-
+      const { getByTestId } = render(<OnRepeatPlayer />);
       fireEvent.press(getByTestId("close-button"));
-
-      // ストアの状態を確認
       expect(useOnRepeatStore.getState().isVisible).toBe(false);
     });
   });
 
-  describe("曲リストの表示", () => {
-    it("曲リストを表示すること", () => {
+  describe("曲リストの表示と usePlayControls ホイスト", () => {
+    it("曲リストを表示し、usePlayControls が親で 1 回のみ呼ばれる", () => {
       useOnRepeatStore.getState().open(mockSongs, 0);
 
       const { getByText } = render(<OnRepeatPlayer />);
-
       expect(getByText("Song 1")).toBeTruthy();
       expect(getByText("Song 2")).toBeTruthy();
+      expect(usePlayControls).toHaveBeenCalledTimes(1);
+      expect(usePlayControls).toHaveBeenCalledWith(mockSongs, "home");
+    });
+
+    it("フル再生コールバック実行で togglePlayPause が呼ばれ、画面が閉じる", async () => {
+      useOnRepeatStore.getState().open(mockSongs, 0);
+
+      const { getByTestId } = render(<OnRepeatPlayer />);
+      fireEvent.press(getByTestId("play-full-1"));
+
+      await waitFor(() => {
+        expect(mockTogglePlayPause).toHaveBeenCalledWith(
+          mockSongs[0],
+          undefined,
+          "home",
+        );
+        expect(useOnRepeatStore.getState().isVisible).toBe(false);
+      });
     });
   });
 });
-

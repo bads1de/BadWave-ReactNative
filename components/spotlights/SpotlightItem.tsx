@@ -30,6 +30,34 @@ interface SpotlightItemProps {
   bottomPadding?: number;
 }
 
+const SpotlightVideoLayer = memo(
+  ({
+    videoPath,
+    isVisible,
+    isMuted,
+  }: {
+    videoPath: string;
+    isVisible: boolean;
+    isMuted: boolean;
+  }) => {
+    const player = useSpotlightPlayer(videoPath, isVisible);
+
+    useEffect(() => {
+      setPlayerMuted(player, isMuted);
+    }, [player, isMuted, isVisible]);
+
+    return (
+      <VideoView
+        player={player}
+        style={styles.video}
+        contentFit="cover"
+        nativeControls={false}
+      />
+    );
+  },
+);
+SpotlightVideoLayer.displayName = "SpotlightVideoLayer";
+
 function SpotlightItem({
   item,
   index,
@@ -40,8 +68,12 @@ function SpotlightItem({
   const isVisibleStore = useSpotlightStore(
     (state) => state.visibleIndex === index,
   );
+  const isWithinPreloadWindow = useSpotlightStore(
+    (state) =>
+      state.visibleIndex !== null && Math.abs(state.visibleIndex - index) <= 1,
+  );
   const isVisible = isVisibleStore && isParentFocused;
-  const player = useSpotlightPlayer(item.video_path, isVisible);
+  const shouldMountVideo = isWithinPreloadWindow && isParentFocused;
 
   const [isMuted, setIsMuted] = useState(false);
   const prevIsVisibleRef = useRef(false);
@@ -51,25 +83,23 @@ function SpotlightItem({
     prevIsVisibleRef.current = isVisible;
 
     if (!wasVisible && isVisible) {
-      setPlayerMuted(player, false);
       setIsMuted(false);
     }
-  }, [isVisible, player]);
+  }, [isVisible]);
 
   const toggleMute = () => {
-    const next = !isMuted;
-    setPlayerMuted(player, next);
-    setIsMuted(next);
+    setIsMuted((prev) => !prev);
   };
 
   return (
     <View style={styles.container}>
-      <VideoView
-        player={player}
-        style={styles.video}
-        contentFit="cover"
-        nativeControls={false}
-      />
+      {shouldMountVideo && (
+        <SpotlightVideoLayer
+          videoPath={item.video_path}
+          isVisible={isVisible}
+          isMuted={isMuted}
+        />
+      )}
 
       {/* グラデーションオーバーレイでテキスト等の視認性を高める */}
       <LinearGradient

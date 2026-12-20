@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React, { memo, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import { Image } from "expo-image";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useIsFocused } from "expo-router/react-navigation";
 import { useGetLocalSongById } from "@/hooks/data/useGetLocalSongById";
 import Loading from "@/components/common/Loading";
 import Error from "@/components/common/Error";
@@ -46,20 +47,64 @@ import Animated, {
 const { height } = Dimensions.get("window");
 const HERO_IMAGE_HEIGHT = height * 0.6;
 
+const SongDetailPlayButton = memo(
+  ({
+    isCurrentSong,
+    onPress,
+  }: {
+    isCurrentSong: boolean;
+    onPress: () => void;
+  }) => {
+    const isPlaying = useIsPlaying();
+    const isCurrentPlaying = isPlaying && isCurrentSong;
+
+    return (
+      <TouchableOpacity
+        onPress={onPress}
+        style={styles.boutiquePlay}
+        activeOpacity={0.9}
+        testID="song-detail-play-button"
+      >
+        <LinearGradient
+          colors={[COLORS.primary, "#8B7232"]}
+          style={styles.playInner}
+        >
+          {isCurrentPlaying ? (
+            <Pause
+              color={COLORS.background}
+              fill={COLORS.background}
+              size={32}
+            />
+          ) : (
+            <Play
+              color={COLORS.background}
+              fill={COLORS.background}
+              size={32}
+              style={{ marginLeft: 4 }}
+            />
+          )}
+        </LinearGradient>
+      </TouchableOpacity>
+    );
+  },
+);
+SongDetailPlayButton.displayName = "SongDetailPlayButton";
+
 export default function SongDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
   const { songId } = useLocalSearchParams<{ songId: string }>();
   const setShowHeader = useHeaderStore((state) => state.setShowHeader);
   const scrollY = useSharedValue(0);
   const scrollRef = React.useRef<Animated.ScrollView>(null);
 
   const { data: song, isLoading, error } = useGetLocalSongById(songId);
-  const isPlaying = useIsPlaying();
   const isCurrentSong = useAudioStore(
     (state) => Boolean(songId) && state.currentSong?.id === songId,
   );
-  const { togglePlayPause } = usePlayControls(song ? [song] : []);
+  const songQueue = useMemo(() => (song ? [song] : []), [song]);
+  const { togglePlayPause } = usePlayControls(songQueue);
 
   useFocusEffect(
     useCallback(() => {
@@ -91,8 +136,6 @@ export default function SongDetailScreen() {
   if (isLoading) return <Loading variant="song-detail" />;
   if (error) return <Error message={error.message} />;
   if (!song) return <Text style={styles.emptyText}>Song not found</Text>;
-
-  const isCurrentPlaying = isPlaying && isCurrentSong;
 
   return (
     <View style={styles.container}>
@@ -150,31 +193,10 @@ export default function SongDetailScreen() {
 
             {/* Curated Action Bar */}
             <View style={styles.boutiqueActions}>
-              <TouchableOpacity
+              <SongDetailPlayButton
+                isCurrentSong={isCurrentSong}
                 onPress={handlePlay}
-                style={styles.boutiquePlay}
-                activeOpacity={0.9}
-              >
-                <LinearGradient
-                  colors={[COLORS.primary, "#8B7232"]}
-                  style={styles.playInner}
-                >
-                  {isCurrentPlaying ? (
-                    <Pause
-                      color={COLORS.background}
-                      fill={COLORS.background}
-                      size={32}
-                    />
-                  ) : (
-                    <Play
-                      color={COLORS.background}
-                      fill={COLORS.background}
-                      size={32}
-                      style={{ marginLeft: 4 }}
-                    />
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
+              />
 
               <View style={styles.boutiqueUtilities}>
                 <LikeButton songId={song.id} />
@@ -232,7 +254,7 @@ export default function SongDetailScreen() {
                     songTitle={song.title}
                     artistName={song.author}
                     initialVisibleLines={20}
-                    isCurrentTrack={isCurrentSong}
+                    isCurrentTrack={isFocused && isCurrentSong}
                   />
                 ) : (
                   <View style={styles.emptyLyricsBox}>

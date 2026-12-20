@@ -16,12 +16,19 @@ import {
   Platform,
   UIManager,
   LayoutChangeEvent,
-  AppState,
-  AppStateStatus,
 } from "react-native";
 
 import { Mic2, ChevronDown, ChevronUp } from "lucide-react-native";
-import TrackPlayer, { useProgress } from "@rntp/player";
+import TrackPlayer, { Event, useIsPlaying } from "@rntp/player";
+import {
+  notifyPlaybackSeek,
+  readPlaybackProgress,
+  subscribePlaybackSeek,
+} from "@/hooks/audio/usePlaybackProgress";
+import {
+  subscribeAppStateChange,
+  useAppState,
+} from "@/hooks/common/useAppState";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 import { FONTS } from "@/constants/theme";
 
@@ -78,6 +85,35 @@ const parseLrc = (lrc: string): ParsedLine[] => {
   // Sort by time just in case
   return result.sort((a, b) => a.time - b.time);
 };
+
+/**
+ * 再生位置（秒）に対応するアクティブ歌詞行インデックスを二分探索で返す。
+ * 重複タイムスタンプがある場合は最後の行を返す。該当なしは -1。
+ */
+export function findActiveLyricIndex(
+  lines: readonly ParsedLine[],
+  positionSec: number,
+): number {
+  if (lines.length === 0 || !Number.isFinite(positionSec)) {
+    return -1;
+  }
+
+  let low = 0;
+  let high = lines.length - 1;
+  let result = -1;
+
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (lines[mid].time <= positionSec) {
+      result = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+
+  return result;
+}
 
 interface LyricLineItemProps {
   line: ParsedLine;
@@ -209,48 +245,106 @@ const SyncedLyricsContent = memo(
     isExpanded: boolean;
     isCurrentTrack: boolean;
   }) => {
-    const [appState, setAppState] = useState<AppStateStatus>(
-      AppState.currentState,
+    const appState = useAppState();
+    const isPlaying = useIsPlaying();
+    const didMountRef = useRef(false);
+
+    const [activeIndex, setActiveIndex] = useState<number>(() =>
+      isCurrentTrack
+        ? findActiveLyricIndex(parsedLines, readPlaybackProgress().position)
+        : -1,
     );
 
-    useEffect(() => {
-      const subscription = AppState.addEventListener(
-        "change",
-        (nextAppState) => {
-          setAppState(nextAppState);
-        },
-      );
-      return () => {
-        subscription.remove();
-      };
-    }, []);
-
-    // バックグラウンド再生時は更新頻度を落としてブリッジ・再レンダー負荷を抑える
-    const updateInterval = appState === "active" ? 0.1 : 5;
-    const { position } = useProgress(updateInterval);
+    const displayedActiveIndex = isCurrentTrack ? activeIndex : -1;
 
     const scrollViewRef = useRef<ScrollView>(null);
     const lineCoordsRef = useRef<Record<number, number>>({});
     const containerHeightRef = useRef(0);
-    const activeIndexRef = useRef(-1);
+    const activeIndexRef = useRef(displayedActiveIndex);
     const hasInitialScrolledRef = useRef(false);
     const [containerHeight, setContainerHeight] = useState(0);
     const isUserScrolling = useRef(false);
     const scrollTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
     const colors = useThemeStore((state) => state.colors);
 
-    const activeIndex = useMemo(() => {
-      if (!isCurrentTrack) return -1;
-      let index = -1;
-      for (let i = 0; i < parsedLines.length; i++) {
-        if (parsedLines[i].time <= position) {
-          index = i;
-        } else {
-          break;
+    const syncActiveIndexFromPosition = useCallback(
+      (positionSec: number) => {
+        const nextIndex = findActiveLyricIndex(parsedLines, positionSec);
+        setActiveIndex((prev) => (prev === nextIndex ? prev : nextIndex));
+      },
+      [parsedLines],
+    );
+
+    const syncActiveIndexFromNative = useCallback(() => {
+      syncActiveIndexFromPosition(readPlaybackProgress().position);
+    }, [syncActiveIndexFromPosition]);
+
+    // isCurrentTrack が false → true へ再遷移した際のみ非同期に 1 回同期する
+    useEffect(() => {
+      if (!didMountRef.current) {
+        didMountRef.current = true;
+        return;
+      }
+      if (!isCurrentTrack) return;
+
+      const timer = setTimeout(syncActiveIndexFromNative, 0);
+      return () => clearTimeout(timer);
+    }, [isCurrentTrack, syncActiveIndexFromNative]);
+
+    // イベント駆動の同期（シーク・フォアグラウンド復帰・TrackPlayer 状態変化）
+    useEffect(() => {
+      if (!isCurrentTrack) return;
+
+      const subscriptions: { remove: () => void }[] = [];
+
+      const unsubAppState = subscribeAppStateChange((nextState) => {
+        if (nextState === "active") {
+          syncActiveIndexFromNative();
+        }
+      });
+
+      const unsubSeek = subscribePlaybackSeek((positionSec) => {
+        syncActiveIndexFromPosition(positionSec);
+      });
+
+      if (typeof TrackPlayer.addEventListener === "function") {
+        const eventNames = [
+          Event?.IsPlayingChanged,
+          Event?.PlaybackStateChanged,
+          Event?.MediaItemTransition,
+        ];
+        for (const eventName of eventNames) {
+          if (eventName) {
+            const sub = TrackPlayer.addEventListener(eventName, () => {
+              syncActiveIndexFromNative();
+            });
+            if (sub && typeof sub.remove === "function") {
+              subscriptions.push(sub);
+            }
+          }
         }
       }
-      return index;
-    }, [position, parsedLines, isCurrentTrack]);
+
+      return () => {
+        unsubAppState();
+        unsubSeek();
+        subscriptions.forEach((sub) => sub.remove());
+      };
+    }, [
+      isCurrentTrack,
+      syncActiveIndexFromNative,
+      syncActiveIndexFromPosition,
+    ]);
+
+    // 再生中かつアクティブかつ現在トラック時のみ 100ms 間隔でポーリング（行変化時のみ再レンダー）
+    const shouldPoll = isCurrentTrack && isPlaying && appState === "active";
+
+    useEffect(() => {
+      if (!shouldPoll) return;
+
+      const id = setInterval(syncActiveIndexFromNative, 100);
+      return () => clearInterval(id);
+    }, [shouldPoll, syncActiveIndexFromNative]);
 
     useEffect(() => {
       lineCoordsRef.current = {};
@@ -262,8 +356,8 @@ const SyncedLyricsContent = memo(
     }, [containerHeight]);
 
     useEffect(() => {
-      activeIndexRef.current = activeIndex;
-    }, [activeIndex]);
+      activeIndexRef.current = displayedActiveIndex;
+    }, [displayedActiveIndex]);
 
     useEffect(() => {
       return () => {
@@ -276,14 +370,14 @@ const SyncedLyricsContent = memo(
 
     useEffect(() => {
       if (
-        activeIndex === -1 ||
+        displayedActiveIndex === -1 ||
         isUserScrolling.current ||
         !scrollViewRef.current
       ) {
         return;
       }
 
-      const y = lineCoordsRef.current[activeIndex];
+      const y = lineCoordsRef.current[displayedActiveIndex];
       if (y !== undefined && containerHeight > 0) {
         const targetY = y - containerHeight / 2 + 20;
         scrollViewRef.current.scrollTo({
@@ -292,7 +386,7 @@ const SyncedLyricsContent = memo(
         });
         hasInitialScrolledRef.current = true;
       }
-    }, [activeIndex, containerHeight]);
+    }, [displayedActiveIndex, containerHeight]);
 
     const handleScrollBegin = useCallback(() => {
       isUserScrolling.current = true;
@@ -310,6 +404,7 @@ const SyncedLyricsContent = memo(
       (time: number) => {
         if (!isCurrentTrack) return;
         TrackPlayer.seekTo(time);
+        notifyPlaybackSeek(time);
       },
       [isCurrentTrack],
     );
@@ -350,7 +445,7 @@ const SyncedLyricsContent = memo(
               key={index}
               line={line}
               index={index}
-              isActive={index === activeIndex}
+              isActive={index === displayedActiveIndex}
               onSeek={handleSeek}
               onLayoutY={handleLineLayout}
               activeColor={colors.primary}
@@ -427,6 +522,7 @@ const Lyric: React.FC<LyricProps> = ({
 
         {hasLrc && isExpanded && (
           <SyncedLyricsContent
+            key={lyrics}
             parsedLines={parsedLines}
             isExpanded={isExpanded}
             isCurrentTrack={isCurrentTrack}

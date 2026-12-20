@@ -1,81 +1,75 @@
-import React, { memo, useState, useEffect } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  AppState,
-  AppStateStatus,
-} from "react-native";
+import React, { memo } from "react";
+import { View, Text, StyleSheet } from "react-native";
 import Slider from "@react-native-community/slider";
 import { formatTime } from "@/lib/utils/formatTime";
-import { useProgress } from "@rntp/player";
+import { useIsPlaying } from "@rntp/player";
+import {
+  notifyPlaybackSeek,
+  usePlaybackProgress,
+} from "@/hooks/audio/usePlaybackProgress";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 import { FONTS } from "@/constants/theme";
 
 interface PlayerProgressProps {
   onSeek: (millis: number) => void;
+  isPlaying?: boolean;
+  isActive?: boolean;
 }
 
 /**
  * プレーヤーの進捗バーコンポーネント
  * 再生位置の更新による再レンダリングをこのコンポーネント内に閉じ込める
  */
-const PlayerProgress = memo(({ onSeek }: PlayerProgressProps) => {
-  const [appState, setAppState] = useState<AppStateStatus>(
-    AppState.currentState,
-  );
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (nextAppState) => {
-      setAppState(nextAppState);
+const PlayerProgress = memo(
+  ({ onSeek, isPlaying, isActive = true }: PlayerProgressProps) => {
+    const nativeIsPlaying = useIsPlaying();
+    const effectiveIsPlaying = isPlaying ?? nativeIsPlaying;
+    const { position, duration } = usePlaybackProgress({
+      intervalMs: 200,
+      enabled: isActive,
+      isPlaying: effectiveIsPlaying,
     });
-    return () => {
-      subscription.remove();
+
+    const colors = useThemeStore((state) => state.colors);
+
+    // duration が未確定の間（prepare 前）は ExoPlayer が TIME_UNSET（負の巨大値）を返すため、
+    // 不正値を 0 に丸めてスライダーと時間表示が壊れないようにする
+    const safeDuration =
+      Number.isFinite(duration) && duration > 0 ? duration : 0;
+
+    const handleSeek = (value: number) => {
+      notifyPlaybackSeek(value / 1000);
+      onSeek(value);
     };
-  }, []);
 
-  // アプリがバックグラウンドの時は更新頻度を落としリソース消費を抑える（v5 の useProgress は秒単位）
-  const updateInterval = appState === "active" ? 0.2 : 5;
-  const { position, duration } = useProgress(updateInterval);
+    const accent = colors.primaryLight ?? colors.primary;
 
-  const colors = useThemeStore((state) => state.colors);
-
-  // duration が未確定の間（prepare 前）は ExoPlayer が TIME_UNSET（負の巨大値）を返すため、
-  // 不正値を 0 に丸めてスライダーと時間表示が壊れないようにする
-  const safeDuration =
-    Number.isFinite(duration) && duration > 0 ? duration : 0;
-
-  const handleSeek = (value: number) => {
-    onSeek(value);
-  };
-
-  const accent = colors.primaryLight ?? colors.primary;
-
-  return (
-    <>
-      <Slider
-        style={styles.slider}
-        minimumValue={0}
-        // useProgress は秒単位で返すため、ミリ秒に変換して扱う
-        maximumValue={safeDuration * 1000}
-        value={position * 1000}
-        onSlidingComplete={handleSeek}
-        minimumTrackTintColor={accent}
-        maximumTrackTintColor="rgba(255, 255, 255, 0.15)"
-        thumbTintColor={accent}
-        testID="seek-slider"
-      />
-      <View style={styles.timeContainer}>
-        <Text style={[styles.timeText, { color: colors.subText }]}>
-          {formatTime(position * 1000)}
-        </Text>
-        <Text style={[styles.timeText, { color: colors.subText }]}>
-          {formatTime(safeDuration * 1000)}
-        </Text>
-      </View>
-    </>
-  );
-});
+    return (
+      <>
+        <Slider
+          style={styles.slider}
+          minimumValue={0}
+          // usePlaybackProgress は秒単位で返すため、ミリ秒に変換して扱う
+          maximumValue={safeDuration * 1000}
+          value={position * 1000}
+          onSlidingComplete={handleSeek}
+          minimumTrackTintColor={accent}
+          maximumTrackTintColor="rgba(255, 255, 255, 0.15)"
+          thumbTintColor={accent}
+          testID="seek-slider"
+        />
+        <View style={styles.timeContainer}>
+          <Text style={[styles.timeText, { color: colors.subText }]}>
+            {formatTime(position * 1000)}
+          </Text>
+          <Text style={[styles.timeText, { color: colors.subText }]}>
+            {formatTime(safeDuration * 1000)}
+          </Text>
+        </View>
+      </>
+    );
+  },
+);
 
 PlayerProgress.displayName = "PlayerProgress";
 

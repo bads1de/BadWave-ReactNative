@@ -85,6 +85,7 @@ function PlayerContainer() {
             <View style={styles.fullPlayerContainer}>
               <Player
                 isPlaying={isPlaying}
+                isActive={!showOnRepeatPlayer}
                 currentSong={currentSong}
                 onPlayPause={handlePlayPause}
                 onNext={playNextSong}
@@ -108,6 +109,7 @@ function PlayerContainer() {
                 <MiniPlayer
                   currentSong={currentSong}
                   isPlaying={isPlaying}
+                  isActive={!showOnRepeatPlayer}
                   onPlayPause={handlePlayPause}
                   onPress={handleOpenPlayer}
                 />

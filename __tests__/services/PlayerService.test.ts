@@ -1,4 +1,6 @@
 import TrackPlayer, { Event, PlayerCommand } from "@rntp/player";
+import { setVideoCacheSizeAsync } from "expo-video";
+import { VIDEO_CACHE_MAX_SIZE_BYTES } from "@/lib/audio/videoPlayerConfig";
 import {
   setupPlayer,
   registerPlaybackService,
@@ -40,18 +42,25 @@ describe("PlayerService", () => {
   });
 
   describe("setupPlayer", () => {
-    it("未セットアップの場合、新規セットアップとコマンド設定を実行する", async () => {
+    it("未セットアップの場合、キャッシュ/先読み設定付きで新規セットアップとコマンド設定を実行する", async () => {
       const result = await setupPlayer();
 
       expect(result).toBe(true);
       expect(TrackPlayer.setupPlayer).toHaveBeenCalledWith({
         contentType: "music",
         handleAudioBecomingNoisy: true,
+        cache: {
+          maxSizeBytes: 150 * 1024 * 1024,
+          preloading: { window: 1 },
+        },
         android: {
           wakeMode: "network",
           taskRemovedBehavior: "stop",
         },
       });
+      expect(setVideoCacheSizeAsync).toHaveBeenCalledWith(
+        VIDEO_CACHE_MAX_SIZE_BYTES,
+      );
       expect(TrackPlayer.setCommands).toHaveBeenCalledWith({
         capabilities: [
           PlayerCommand.PlayPause,
@@ -62,6 +71,14 @@ describe("PlayerService", () => {
         ],
         handling: "hybrid",
       });
+    });
+
+    it("setVideoCacheSizeAsync が reject しても setupPlayer() は成功する", async () => {
+      (setVideoCacheSizeAsync as jest.Mock).mockRejectedValueOnce(
+        new Error("Active players exist"),
+      );
+
+      await expect(setupPlayer()).resolves.toBe(true);
     });
 
     it("2回目以降の呼び出しでは再セットアップしない", async () => {

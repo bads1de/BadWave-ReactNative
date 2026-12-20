@@ -1,5 +1,18 @@
-import { useVideoPlayer, VideoSource } from "expo-video";
+import { useVideoPlayer, VideoPlayer, VideoSource } from "expo-video";
 import { useEffect, useRef } from "react";
+import {
+  createCachedVideoSource,
+  PREVIEW_BUFFER_OPTIONS,
+} from "@/lib/audio/videoPlayerConfig";
+
+function setupSpotlightPlayer(player: VideoPlayer, isVisible: boolean): void {
+  player.loop = true;
+  player.bufferOptions = PREVIEW_BUFFER_OPTIONS;
+  // 初期状態では再生しない（isVisible が true の場合のみ再生）
+  if (!isVisible) {
+    player.pause();
+  }
+}
 
 /**
  * スポットライト専用のビデオプレイヤーを管理するためのカスタムフック。
@@ -17,13 +30,12 @@ export const useSpotlightPlayer = (source: VideoSource, isVisible: boolean) => {
     isVisibleRef.current = isVisible;
   }, [isVisible]);
 
+  const resolvedSource =
+    typeof source === "string" ? createCachedVideoSource(source) : source;
+
   // setup関数でプレイヤーの初期設定を行う
-  const player = useVideoPlayer(source, (p) => {
-    p.loop = true;
-    // 初期状態では再生しない（isVisibleがtrueの場合のみ再生）
-    if (!isVisibleRef.current) {
-      p.pause();
-    }
+  const player = useVideoPlayer(resolvedSource, (p) => {
+    setupSpotlightPlayer(p, isVisibleRef.current);
   });
 
   useEffect(() => {
@@ -37,4 +49,3 @@ export const useSpotlightPlayer = (source: VideoSource, isVisible: boolean) => {
 
   return player;
 };
-

@@ -2,14 +2,17 @@
  * @file spotlights.tsx
  * @description Spotlights（注目の楽曲動画）機能のメイン画面コンポーネントです。
  */
-import React, { useEffect } from "react";
+import React, { useCallback } from "react";
 import { View, StyleSheet, Text } from "react-native";
+import { useFocusEffect } from "expo-router";
 import { useIsFocused } from "expo-router/react-navigation";
+import TrackPlayer from "@rntp/player";
 import SpotlightList from "@/components/spotlights/SpotlightList";
 import Loading from "@/components/common/Loading";
 import Error from "@/components/common/Error";
 import { useHeaderStore } from "@/hooks/stores/useHeaderStore";
 import { usePlayerStore } from "@/hooks/stores/usePlayerStore";
+import { useSpotlightStore } from "@/hooks/stores/useSpotlightStore";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
 import { useGetLocalSpotlights } from "@/hooks/data/useGetLocalSpotlights";
 import { CloudOff } from "lucide-react-native";
@@ -22,19 +25,28 @@ export default function SpotlightsScreen() {
   const setIsMiniPlayerVisible = usePlayerStore(
     (state) => state.setIsMiniPlayerVisible,
   );
+  const setVisibleIndex = useSpotlightStore((state) => state.setVisibleIndex);
   const { isOnline } = useNetworkStatus();
   const colors = useThemeStore((state) => state.colors);
 
-  // 画面のフォーカス状態に応じてUI（ヘッダー、ミニプレイヤー）の表示/非表示を切り替えます。
-  useEffect(() => {
-    if (isFocused) {
+  // freezeOnBlur: true 下でも離脱時に確実にクリーンアップが走るよう useFocusEffect を使用
+  useFocusEffect(
+    useCallback(() => {
       setShowHeader(false);
       setIsMiniPlayerVisible(false);
-    } else {
-      setShowHeader(true);
-      setIsMiniPlayerVisible(true);
-    }
-  }, [isFocused, setShowHeader, setIsMiniPlayerVisible]);
+      try {
+        TrackPlayer.pause();
+      } catch {
+        // 未初期化環境でも画面遷移を阻害しない
+      }
+
+      return () => {
+        setShowHeader(true);
+        setIsMiniPlayerVisible(true);
+        setVisibleIndex(0);
+      };
+    }, [setShowHeader, setIsMiniPlayerVisible, setVisibleIndex]),
+  );
 
   // スポットライトのデータをローカルから取得
   const { data: spotlights = [], isLoading, error } = useGetLocalSpotlights();

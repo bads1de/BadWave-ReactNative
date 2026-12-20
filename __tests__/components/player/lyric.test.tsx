@@ -1,8 +1,8 @@
 import React from "react";
 import { render, fireEvent, act } from "@testing-library/react-native";
 import { AppState, AppStateStatus } from "react-native";
-import Lyric from "@/components/player/lyric";
-import TrackPlayer, { useProgress } from "@rntp/player";
+import Lyric, { findActiveLyricIndex } from "@/components/player/lyric";
+import TrackPlayer, { useIsPlaying } from "@rntp/player";
 
 // LayoutAnimationのみモック（RN 0.81 は react-native バレルが .default を参照するため __esModule/default でラップ）
 jest.mock("react-native/Libraries/LayoutAnimation/LayoutAnimation", () => ({
@@ -434,15 +434,41 @@ Line 3`;
     });
   });
 
-  describe("useProgress ポーリングと AppState 制御", () => {
-    let appStateCallback: ((state: AppStateStatus) => void) | null = null;
+  describe("findActiveLyricIndex 二分探索", () => {
+    const sampleLines = [
+      { time: 1, text: "Line 1" },
+      { time: 5, text: "Line 2" },
+      { time: 5, text: "Line 2 dup" },
+      { time: 10, text: "Line 3" },
+    ];
+
+    it("空配列・開始前・NaN では -1 を返す", () => {
+      expect(findActiveLyricIndex([], 10)).toBe(-1);
+      expect(findActiveLyricIndex(sampleLines, 0.5)).toBe(-1);
+      expect(findActiveLyricIndex(sampleLines, Number.NaN)).toBe(-1);
+    });
+
+    it("先頭一致・中間・重複タイムスタンプ末尾・末尾超過を正しく返す", () => {
+      expect(findActiveLyricIndex(sampleLines, 1)).toBe(0);
+      expect(findActiveLyricIndex(sampleLines, 3.2)).toBe(0);
+      expect(findActiveLyricIndex(sampleLines, 5)).toBe(2);
+      expect(findActiveLyricIndex(sampleLines, 9.9)).toBe(2);
+      expect(findActiveLyricIndex(sampleLines, 10)).toBe(3);
+      expect(findActiveLyricIndex(sampleLines, 999)).toBe(3);
+    });
+  });
+
+  describe("TrackPlayer.getProgress ポーリングと AppState 制御", () => {
+    let appStateListeners: Array<(state: AppStateStatus) => void> = [];
     let addEventListenerSpy: jest.SpyInstance;
     const initialAppState = AppState.currentState;
 
     beforeEach(() => {
+      jest.useFakeTimers();
       jest.clearAllMocks();
-      appStateCallback = null;
-      (useProgress as jest.Mock).mockReturnValue({
+      appStateListeners = [];
+      (useIsPlaying as jest.Mock).mockReturnValue(false);
+      (TrackPlayer.getProgress as jest.Mock).mockReturnValue({
         position: 0,
         duration: 180,
         buffered: 0,
@@ -450,8 +476,13 @@ Line 3`;
       addEventListenerSpy = jest
         .spyOn(AppState, "addEventListener")
         .mockImplementation((_, callback) => {
-          appStateCallback = callback;
-          return { remove: jest.fn() } as any;
+          appStateListeners.push(callback);
+          return {
+            remove: jest.fn(() => {
+              const idx = appStateListeners.indexOf(callback);
+              if (idx !== -1) appStateListeners.splice(idx, 1);
+            }),
+          } as any;
         });
       Object.defineProperty(AppState, "currentState", {
         value: "active",
@@ -467,41 +498,145 @@ Line 3`;
         writable: true,
         configurable: true,
       });
+      jest.useRealTimers();
     });
 
-    it("プレーンテキスト歌詞の描画時に useProgress が呼ばれないこと", () => {
+    it("プレーンテキスト歌詞の描画時に getProgress が呼ばれないこと", () => {
       render(<Lyric lyrics={mockLyrics} />);
-      expect(useProgress).not.toHaveBeenCalled();
+      expect(TrackPlayer.getProgress).not.toHaveBeenCalled();
     });
 
-    it("LRC 形式歌詞の初期折りたたみ状態では useProgress が呼ばれないこと", () => {
+    it("LRC 形式歌詞の初期折りたたみ状態では getProgress が呼ばれないこと", () => {
       const lrcLyrics = "[00:01.00]Line 1\n[00:05.00]Line 2";
       const { getByText } = render(<Lyric lyrics={lrcLyrics} />);
 
       expect(getByText("Tap to view synced lyrics")).toBeTruthy();
-      expect(useProgress).not.toHaveBeenCalled();
+      expect(TrackPlayer.getProgress).not.toHaveBeenCalled();
     });
 
-    it("LRC 形式歌詞を展開すると AppState に応じて useProgress の更新間隔が切り替わること", () => {
+    it("一時停止中は初回同期のみでポーリングしない", () => {
+      (useIsPlaying as jest.Mock).mockReturnValue(false);
       const lrcLyrics = "[00:01.00]Line 1\n[00:05.00]Line 2";
       const { getByText } = render(<Lyric lyrics={lrcLyrics} />);
 
       fireEvent.press(getByText("Tap to view synced lyrics"));
-      expect(useProgress).toHaveBeenCalledWith(0.1);
+      expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(1);
 
       act(() => {
-        if (appStateCallback) appStateCallback("background");
+        jest.advanceTimersByTime(5000);
       });
-      expect(useProgress).toHaveBeenLastCalledWith(5);
-
-      act(() => {
-        if (appStateCallback) appStateCallback("active");
-      });
-      expect(useProgress).toHaveBeenLastCalledWith(0.1);
+      expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(1);
     });
 
-    it("isCurrentTrack=false の場合、LRC 歌詞の行を押下しても seekTo せずハイライトもしない", () => {
-      (useProgress as jest.Mock).mockReturnValue({
+    it("再生中かつ active で 100ms 間隔ポーリングし、background で完全停止する", () => {
+      (useIsPlaying as jest.Mock).mockReturnValue(true);
+      const lrcLyrics = "[00:01.00]Line 1\n[00:05.00]Line 2";
+      const { getByText } = render(<Lyric lyrics={lrcLyrics} />);
+
+      fireEvent.press(getByText("Tap to view synced lyrics"));
+      expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        jest.advanceTimersByTime(300);
+      });
+      expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(4);
+
+      (TrackPlayer.getProgress as jest.Mock).mockClear();
+      act(() => {
+        appStateListeners.forEach((cb) => cb("background"));
+      });
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(TrackPlayer.getProgress).not.toHaveBeenCalled();
+
+      act(() => {
+        appStateListeners.forEach((cb) => cb("active"));
+      });
+      expect(TrackPlayer.getProgress).toHaveBeenCalledTimes(1);
+    });
+
+    it("同一歌詞行内の position 変化では再レンダーせず、行が変わる時刻でハイライト更新される", () => {
+      const { StyleSheet } = require("react-native");
+      (useIsPlaying as jest.Mock).mockReturnValue(true);
+      (TrackPlayer.getProgress as jest.Mock).mockReturnValue({
+        position: 1.1,
+        duration: 180,
+        buffered: 0,
+      });
+
+      const lrcLyrics = "[00:01.00]Line 1\n[00:05.00]Line 2";
+      const { getByText } = render(<Lyric lyrics={lrcLyrics} />);
+      fireEvent.press(getByText("Tap to view synced lyrics"));
+
+      expect(StyleSheet.flatten(getByText("Line 1").props.style).fontSize).toBe(
+        21,
+      );
+      expect(StyleSheet.flatten(getByText("Line 2").props.style).fontSize).toBe(
+        16,
+      );
+
+      // 同一行内の時刻更新
+      (TrackPlayer.getProgress as jest.Mock).mockReturnValue({
+        position: 1.5,
+        duration: 180,
+        buffered: 0,
+      });
+      act(() => {
+        jest.advanceTimersByTime(100);
+      });
+      expect(StyleSheet.flatten(getByText("Line 1").props.style).fontSize).toBe(
+        21,
+      );
+
+      // 次の行へ遷移
+      (TrackPlayer.getProgress as jest.Mock).mockReturnValue({
+        position: 5.0,
+        duration: 180,
+        buffered: 0,
+      });
+      act(() => {
+        jest.advanceTimersByTime(100);
+      });
+      expect(StyleSheet.flatten(getByText("Line 1").props.style).fontSize).toBe(
+        16,
+      );
+      expect(StyleSheet.flatten(getByText("Line 2").props.style).fontSize).toBe(
+        21,
+      );
+    });
+
+    it("一時停止中に歌詞行をタップすると seekTo が呼ばれ、即座にタップ行がハイライトされる", () => {
+      const { StyleSheet } = require("react-native");
+      (useIsPlaying as jest.Mock).mockReturnValue(false);
+      (TrackPlayer.getProgress as jest.Mock).mockReturnValue({
+        position: 0,
+        duration: 180,
+        buffered: 0,
+      });
+      const seekSpy = jest
+        .spyOn(TrackPlayer, "seekTo")
+        .mockImplementation(jest.fn());
+
+      const lrcLyrics = "[00:01.00]Line 1\n[00:05.00]Line 2";
+      const { getByText } = render(<Lyric lyrics={lrcLyrics} />);
+      fireEvent.press(getByText("Tap to view synced lyrics"));
+
+      const line2 = getByText("Line 2");
+      expect(StyleSheet.flatten(line2.props.style).fontSize).toBe(16);
+
+      fireEvent.press(line2);
+      expect(seekSpy).toHaveBeenCalledWith(5);
+      expect(StyleSheet.flatten(getByText("Line 2").props.style).fontSize).toBe(
+        21,
+      );
+
+      seekSpy.mockRestore();
+    });
+
+    it("isCurrentTrack=false の場合、getProgress を呼ばず、行押下でも seekTo せずハイライトもしない", () => {
+      (useIsPlaying as jest.Mock).mockReturnValue(true);
+      (TrackPlayer.getProgress as jest.Mock).mockReturnValue({
         position: 2,
         duration: 180,
         buffered: 0,
@@ -515,6 +650,12 @@ Line 3`;
       );
 
       fireEvent.press(getByText("Tap to view synced lyrics"));
+      expect(TrackPlayer.getProgress).not.toHaveBeenCalled();
+
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      expect(TrackPlayer.getProgress).not.toHaveBeenCalled();
 
       const line1 = getByText("Line 1");
       const flattened = require("react-native").StyleSheet.flatten(

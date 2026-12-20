@@ -199,8 +199,16 @@ jest.mock("expo-video", () => {
     useVideoPlayer: jest.fn(() => ({
       loop: true,
       play: jest.fn(),
+      pause: jest.fn(),
       muted: false,
+      keepScreenOnWhilePlaying: true,
+      bufferOptions: {},
+      duration: 0,
+      currentTime: 0,
+      addListener: jest.fn(() => ({ remove: jest.fn() })),
     })),
+    setVideoCacheSizeAsync: jest.fn().mockResolvedValue(undefined),
+    clearVideoCacheAsync: jest.fn().mockResolvedValue(undefined),
   };
 });
 
@@ -285,6 +293,10 @@ jest.mock("expo-router", () => ({
     key: "root",
   }),
   usePathname: () => "/",
+  useFocusEffect: jest.fn((effect) => {
+    const React = require("react");
+    React.useEffect(() => effect(), [effect]);
+  }),
 }));
 
 // React のモック
