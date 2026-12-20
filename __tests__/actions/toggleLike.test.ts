@@ -180,4 +180,55 @@ describe("toggleLike", () => {
     );
     expect(db.delete).not.toHaveBeenCalled();
   });
+
+  it("like_count RPC が未解決のままでも toggleLike は即座に完了する（非ブロッキング）", async () => {
+    mockInsert.mockResolvedValue({ data: null, error: null });
+    let resolveRpc!: (val: unknown) => void;
+    mockRpc.mockReturnValueOnce(
+      new Promise((res) => {
+        resolveRpc = res;
+      }),
+    );
+
+    const result = await toggleLike(songId, userId, false);
+
+    expect(result).toBe(true);
+    expect(db.transaction).toHaveBeenCalledTimes(1);
+    expect(mockRpc).toHaveBeenCalledWith("increment_like_count", {
+      song_id: songId,
+      increment_value: 1,
+    });
+
+    resolveRpc({ data: null, error: null });
+    await Promise.resolve();
+  });
+
+  it("like_count RPC が失敗しても toggleLike は成功し console.warn を記録する", async () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockInsert.mockResolvedValue({ data: null, error: null });
+    mockRpc.mockRejectedValueOnce(new Error("RPC failed"));
+
+    const result = await toggleLike(songId, userId, false);
+    expect(result).toBe(true);
+
+    // microtask フラッシュで非同期 catch 内の warn 記録を検証
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(warnSpy).toHaveBeenCalledWith(
+      "[Like] like_count RPC update failed:",
+      expect.any(Error),
+    );
+    warnSpy.mockRestore();
+  });
+
+  it("ローカル db.transaction の .run() 失敗時は like_count RPC を呼ばない", async () => {
+    mockInsert.mockResolvedValue({ data: null, error: null });
+    mockRun.mockImplementationOnce(() => {
+      throw new Error("Local tx failed");
+    });
+
+    await expect(toggleLike(songId, userId, false)).rejects.toThrow(
+      "Local tx failed",
+    );
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
 });

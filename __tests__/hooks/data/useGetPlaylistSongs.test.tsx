@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { useGetPlaylistSongs } from "@/hooks/data/useGetPlaylistSongs";
 import { db } from "@/lib/db/client";
+import { playlistSongs } from "@/lib/db/schema";
+import { SONG_LIST_COLUMNS } from "@/lib/db/songColumns";
 
 // モック
 jest.mock("@/lib/db/client", () => ({
@@ -79,6 +81,13 @@ describe("useGetPlaylistSongs", () => {
       timeout: 3000,
     });
 
+    expect(db.select).toHaveBeenCalledWith({
+      addedAt: playlistSongs.addedAt,
+      song: SONG_LIST_COLUMNS,
+    });
+    expect((db.select as jest.Mock).mock.calls[0][0].song).toBe(
+      SONG_LIST_COLUMNS,
+    );
     expect(result.current.songs.length).toBe(1);
     expect(result.current.songs[0].id).toBe("s1");
     expect(result.current.songs[0].title).toBe("Song 1");

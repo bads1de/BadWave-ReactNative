@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { useGetLocalRecommendations } from "@/hooks/data/useGetLocalRecommendations";
 import { db } from "@/lib/db/client";
+import { SONG_LIST_COLUMNS } from "@/lib/db/songColumns";
 
 // モック
 jest.mock("@/lib/db/client", () => ({
@@ -75,6 +76,7 @@ describe("useGetLocalRecommendations", () => {
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
+    expect(db.select).toHaveBeenNthCalledWith(2, SONG_LIST_COLUMNS);
     expect(result.current.data?.length).toBe(1);
     expect(result.current.data?.[0].id).toBe("s1");
   });

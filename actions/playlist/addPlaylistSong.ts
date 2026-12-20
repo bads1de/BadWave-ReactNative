@@ -1,8 +1,8 @@
+import { eq } from "drizzle-orm";
 import { supabase } from "@/lib/supabase";
 import { SUPABASE_TABLES } from "@/constants";
 import { db } from "@/lib/db/client";
-import { playlistSongs } from "@/lib/db/schema";
-import getSongById from "@/actions/song/getSongById";
+import { playlistSongs, songs } from "@/lib/db/schema";
 import updatePlaylistImage from "@/actions/playlist/updatePlaylistImage";
 import { assertPlaylistOwnership } from "@/actions/playlist/assertPlaylistOwnership";
 import { runQuery } from "@/lib/utils/supabaseQuery";
@@ -11,7 +11,10 @@ import { runQuery } from "@/lib/utils/supabaseQuery";
  * プレイリストに曲を追加する関数
  *
  * @remarks
- * この関数は指定されたプレイリストに曲を追加し、必要に応じてプレイリストの画像を更新します。
+ * 所有権確認と同時に `image_path` を取得し、既にサムネイル設定済みの場合は
+ * 2往復（所有権確認 + INSERT）のみで完了させる。
+ * 未設定の場合はローカル SQLite の `originalImagePath` を優先参照し、
+ * 条件付き UPDATE（`.is("image_path", null)`）で設定する。
  */
 
 interface AddPlaylistSongProps {
@@ -20,24 +23,44 @@ interface AddPlaylistSongProps {
   songId: string;
 }
 
+const resolveRemoteSongImagePath = async (
+  songId: string,
+): Promise<string | null> => {
+  // 1. ローカル SQLite の originalImagePath を優先（ローカル file:// パスをリモートへ書き込まない）
+  const localRows = await db
+    .select({ originalImagePath: songs.originalImagePath })
+    .from(songs)
+    .where(eq(songs.id, songId))
+    .limit(1);
+
+  const localOriginalImagePath = localRows[0]?.originalImagePath;
+  if (localOriginalImagePath) {
+    return localOriginalImagePath;
+  }
+
+  // 2. ローカル未同期時のみ Supabase songs から image_path の1カラムを取得
+  const remoteSong = await runQuery<{ image_path?: string | null } | null>(
+    async () =>
+      supabase
+        .from(SUPABASE_TABLES.songs)
+        .select("image_path")
+        .eq("id", songId)
+        .maybeSingle(),
+    { purpose: "read" },
+  );
+
+  return remoteSong?.image_path ?? null;
+};
+
 /**
  * プレイリストに曲を追加する
- *
- * @param props - 必要なパラメータを含むオブジェクト
- * @returns プレイリストIDと追加された曲のデータを含むオブジェクト
- * @throws データベースエラーが発生した場合
- *
- * @example
- * ```typescript
- * await addPlaylistSong({ playlistId: 'playlist-id-123', songId: 'song-id-456', userId: 'user-id-789' });
- * ```
  */
 const addPlaylistSong = async ({
   playlistId,
   userId,
   songId,
 }: AddPlaylistSongProps) => {
-  await assertPlaylistOwnership(playlistId, userId);
+  const ownership = await assertPlaylistOwnership(playlistId, userId);
 
   // データベースにプレイリスト曲情報を挿入（エラー時は共通ヘルパーが throw する）
   const inserted = await runQuery<{ id: string; created_at: string } | null>(
@@ -62,19 +85,22 @@ const addPlaylistSong = async ({
     addedAt: inserted?.created_at ?? new Date().toISOString(),
   });
 
-  // 追加した曲の詳細情報とサムネイル更新はベストエフォート（失敗しても曲追加自体は維持）
-  let songData = null;
-  try {
-    songData = await getSongById(songId);
-    if (songData?.image_path) {
-      await updatePlaylistImage(playlistId, songData.image_path, userId);
+  // プレイリストのサムネイルが未設定のときのみベストエフォートで設定する
+  let imagePath: string | null = null;
+  if (!ownership.image_path) {
+    try {
+      imagePath = await resolveRemoteSongImagePath(songId);
+      if (imagePath) {
+        await updatePlaylistImage(playlistId, imagePath, userId, {
+          skipOwnershipCheck: true,
+        });
+      }
+    } catch (imageError) {
+      console.warn("Failed to update playlist thumbnail:", imageError);
     }
-  } catch (imageError) {
-    console.warn("Failed to update playlist thumbnail:", imageError);
   }
 
-  // プレイリストIDと曲データを返却
-  return { playlistId, songData };
+  return { playlistId, imagePath };
 };
 
 export default addPlaylistSong;

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { likedSongs, songs } from "@/lib/db/schema";
+import { SONG_LIST_COLUMNS } from "@/lib/db/songColumns";
 import { CACHE_CONFIG } from "@/constants";
 import { queryKeys } from "@/constants/queryKeys";
 import Song from "@/types";
@@ -31,7 +32,7 @@ export function useGetLikedSongs(userId?: string) {
       const result = await db
         .select({
           likedAt: likedSongs.likedAt,
-          song: songs,
+          song: SONG_LIST_COLUMNS,
         })
         .from(likedSongs)
         .innerJoin(songs, eq(likedSongs.songId, songs.id))

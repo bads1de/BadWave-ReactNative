@@ -1,16 +1,21 @@
 // supabaseのモック
 const mockLimit = jest.fn().mockResolvedValue({ data: [], error: null });
 const mockSingle = jest.fn().mockResolvedValue({ data: {}, error: null });
+const mockMaybeSingle = jest.fn().mockResolvedValue({ data: null, error: null });
+const mockIs = jest.fn();
 const mockOrder = jest
   .fn()
   .mockReturnValue({ limit: mockLimit, data: [], error: null });
 const mockEqChain = {
   eq: jest.fn(),
+  is: mockIs,
   order: mockOrder,
   single: mockSingle,
+  maybeSingle: mockMaybeSingle,
   then: jest.fn(),
 };
 mockEqChain.eq.mockReturnValue(mockEqChain);
+mockIs.mockReturnValue(mockEqChain);
 mockEqChain.then.mockImplementation((onFulfilled) => {
   return Promise.resolve({ data: [], error: null }).then(onFulfilled);
 });
@@ -71,6 +76,8 @@ export const mockFunctions = {
   mockEq: mockEqChain.eq,
   mockThen: mockEqChain.then,
   mockSingle,
+  mockMaybeSingle,
+  mockIs,
   mockUpdate,
   mockInsert,
   mockDelete,

@@ -1,42 +1,47 @@
-// 実際のコードをモックする
-// モックを実装する
 import getPublicPlaylists from "@/actions/playlist/getPublicPlaylists";
+import { SUPABASE_PLAYLIST_COLUMNS } from "@/lib/db/songColumns";
+import { mockFunctions } from "@/__mocks__/supabase";
 
-jest.mock("@/actions/playlist/getPublicPlaylists", () => ({
-  __esModule: true,
-  default: jest.fn(),
-}));
+jest.mock("@/lib/supabase", () => require("@/__mocks__/supabase"));
 
-// テスト前にモックを設定
+const { mockFrom, mockSelect, mockEq, mockOrder, mockLimit } = mockFunctions;
+
 beforeEach(() => {
   jest.clearAllMocks();
-  (getPublicPlaylists as jest.Mock).mockImplementation(async () => []);
+  mockLimit.mockResolvedValue({ data: [], error: null });
+  mockOrder.mockReturnValue({ limit: mockLimit });
+  mockEq.mockReturnValue({ order: mockOrder });
+  mockSelect.mockReturnValue({ eq: mockEq });
+  mockFrom.mockReturnValue({ select: mockSelect });
 });
 
 describe("getPublicPlaylists", () => {
-  it("正常にパブリックプレイリストを取得できる", async () => {
-    // モックを設定
-    const playlists = [{ id: "p1" }, { id: "p2" }];
-    (getPublicPlaylists as jest.Mock).mockResolvedValueOnce(playlists);
+  it("明示カラム投影（user_name 含む）・デフォルト limit=20 で公開プレイリストを取得できる", async () => {
+    const playlists = [{ id: "p1", user_name: "Alice" }];
+    mockLimit.mockResolvedValueOnce({ data: playlists, error: null });
 
-    // テスト実行
-    const result = await getPublicPlaylists(5);
+    const result = await getPublicPlaylists();
 
-    // 期待値を確認
     expect(result).toEqual(playlists);
-    expect(getPublicPlaylists).toHaveBeenCalledWith(5);
+    expect(mockFrom).toHaveBeenCalledWith("playlists");
+    expect(mockSelect).toHaveBeenCalledWith(SUPABASE_PLAYLIST_COLUMNS);
+    expect(SUPABASE_PLAYLIST_COLUMNS).toContain("user_name");
+    expect(mockEq).toHaveBeenCalledWith("is_public", true);
+    expect(mockOrder).toHaveBeenCalledWith("created_at", { ascending: false });
+    expect(mockLimit).toHaveBeenCalledWith(20);
   });
 
-  it("エラーが発生した場合", async () => {
-    // モックを設定
-    (getPublicPlaylists as jest.Mock).mockResolvedValueOnce([]);
+  it("指定した limit が反映される", async () => {
+    await getPublicPlaylists(5);
+    expect(mockLimit).toHaveBeenCalledWith(5);
+  });
 
-    // テスト実行
-    const result = await getPublicPlaylists(5);
+  it("エラーが発生した場合は reject する", async () => {
+    mockLimit.mockResolvedValueOnce({
+      data: null,
+      error: { message: "error" },
+    });
 
-    // 期待値を確認
-    expect(result).toEqual([]);
-    expect(getPublicPlaylists).toHaveBeenCalledWith(5);
+    await expect(getPublicPlaylists(5)).rejects.toThrow("error");
   });
 });
-

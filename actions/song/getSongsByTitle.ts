@@ -1,5 +1,9 @@
 import { supabase } from "@/lib/supabase";
 import { SUPABASE_TABLES } from "@/constants";
+import {
+  SUPABASE_LIST_LIMIT,
+  SUPABASE_SONG_LIST_COLUMNS,
+} from "@/lib/db/songColumns";
 import Song from "@/types";
 import { runQuery } from "@/lib/utils/supabaseQuery";
 
@@ -21,13 +25,14 @@ const getSongsByTitle = async (title: string): Promise<Song[]> => {
     async () =>
       supabase
         .from(SUPABASE_TABLES.songs)
-        .select("*")
+        .select(SUPABASE_SONG_LIST_COLUMNS)
         .ilike("title", `%${title}%`)
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .limit(SUPABASE_LIST_LIMIT),
     { purpose: "read" },
   );
 
-  return (data as Song[]) || [];
+  return (data as unknown as Song[]) || [];
 };
 
 export default getSongsByTitle;

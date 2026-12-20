@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { useGetLocalSongs } from "@/hooks/data/useGetLocalSongs";
 import { db } from "@/lib/db/client";
+import { SONG_LIST_COLUMNS } from "@/lib/db/songColumns";
 
 // モックの定義
 jest.mock("@/lib/db/client", () => {
@@ -67,6 +68,7 @@ describe("useGetLocalSongs", () => {
     });
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(db.select).toHaveBeenCalledWith(SONG_LIST_COLUMNS);
     expect(result.current.data?.length).toBe(1);
     expect(result.current.data?.[0].id).toBe("s1");
     expect(result.current.data?.[0].count).toBe("10"); // String conversion check

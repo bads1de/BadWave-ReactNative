@@ -6,6 +6,10 @@
 import Song from "@/types";
 import { supabase } from "@/lib/supabase";
 import { SUPABASE_TABLES } from "@/constants";
+import {
+  SUPABASE_LIST_LIMIT,
+  SUPABASE_SONG_LIST_COLUMNS,
+} from "@/lib/db/songColumns";
 import { runQuery } from "@/lib/utils/supabaseQuery";
 import { escapePostgrestOrValue } from "@/lib/utils/postgrest";
 
@@ -18,18 +22,6 @@ import { escapePostgrestOrValue } from "@/lib/utils/postgrest";
  * @param {string | string[]} genre - 検索対象のジャンル（単一または複数）
  * @returns {Promise<Song[]>} 検索結果の曲一覧
  * @throws {Error} データベースクエリに失敗した場合
- *
- * @example
- * ```typescript
- * // 単一ジャンルで検索
- * const popSongs = await getSongsByGenre("Pop");
- *
- * // 複数ジャンルで検索
- * const songs = await getSongsByGenre(["Rock", "Jazz"]);
- *
- * // カンマ区切りの文字列で検索
- * const mixedSongs = await getSongsByGenre("Hip Hop, R&B");
- * ```
  */
 const getSongsByGenre = async (genre: string | string[]): Promise<Song[]> => {
   // 空要素を除去する（"Pop," のような入力で `genre.ilike.%%`（全件一致）になるのを防ぐ）
@@ -42,22 +34,23 @@ const getSongsByGenre = async (genre: string | string[]): Promise<Song[]> => {
   // ジャンルが未指定の場合は空で返す（`.or("")` は不正なフィルタになるため）
   if (genreArray.length === 0) return [];
 
-  // データベースから曲を検索
+  // データベースから曲を検索（lyrics 除外 + 上限付き）
   const data = await runQuery(
     async () =>
       supabase
         .from(SUPABASE_TABLES.songs)
-        .select("*")
+        .select(SUPABASE_SONG_LIST_COLUMNS)
         .or(
           genreArray
             .map((g) => `genre.ilike.${escapePostgrestOrValue(g)}`)
             .join(","),
         )
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .limit(SUPABASE_LIST_LIMIT),
     { purpose: "read" },
   );
 
-  return (data as Song[]) || [];
+  return (data as unknown as Song[]) || [];
 };
 
 export default getSongsByGenre;

@@ -36,6 +36,7 @@ import OnRepeat from "@/components/onRepeat/OnRepeat";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 import { ThemeDefinition } from "@/constants/ThemeColors";
 import PlayerProgress from "@/components/player/PlayerProgress";
+import { useGetLocalSongById } from "@/hooks/data/useGetLocalSongById";
 import { FONTS } from "@/constants/theme";
 import { moderateScale } from "react-native-size-matters";
 
@@ -349,6 +350,39 @@ const PlayPauseButton: FC<PlayPauseButtonProps> = memo(
 );
 PlayPauseButton.displayName = "PlayPauseButton";
 
+interface PlayerLyricsSectionProps {
+  songId: string;
+  initialLyrics?: string;
+  songTitle: string;
+  artistName: string;
+  isActive: boolean;
+}
+
+const PlayerLyricsSection: FC<PlayerLyricsSectionProps> = memo(
+  ({ songId, initialLyrics, songTitle, artistName, isActive }) => {
+    const shouldFetchLyrics = initialLyrics === undefined;
+    const { data: localSong } = useGetLocalSongById(
+      shouldFetchLyrics ? songId : undefined,
+    );
+    const resolvedLyrics = initialLyrics ?? localSong?.lyrics;
+
+    if (!resolvedLyrics) {
+      return null;
+    }
+
+    return (
+      <Lyric
+        lyrics={resolvedLyrics}
+        songTitle={songTitle}
+        artistName={artistName}
+        isCurrentTrack={isActive}
+        testID="lyrics-component"
+      />
+    );
+  },
+);
+PlayerLyricsSection.displayName = "PlayerLyricsSection";
+
 function Player(props: PlayerProps) {
   const { currentSong, onClose, isActive = true } = props;
   const colors = useThemeStore((state) => state.colors);
@@ -406,15 +440,13 @@ function Player(props: PlayerProps) {
       </View>
 
       <View style={styles.bottomSectionsContainer}>
-        {currentSong?.lyrics && (
-          <Lyric
-            lyrics={currentSong.lyrics}
-            songTitle={currentSong.title}
-            artistName={currentSong.author}
-            isCurrentTrack={isActive}
-            testID="lyrics-component"
-          />
-        )}
+        <PlayerLyricsSection
+          songId={currentSong.id}
+          initialLyrics={currentSong.lyrics}
+          songTitle={currentSong.title}
+          artistName={currentSong.author}
+          isActive={isActive}
+        />
         <NextSong />
         <OnRepeat />
       </View>
@@ -425,6 +457,7 @@ function Player(props: PlayerProps) {
 const MemoizedPlayer = memo(Player, (prevProps, nextProps) => {
   return (
     prevProps.currentSong.id === nextProps.currentSong.id &&
+    prevProps.currentSong.lyrics === nextProps.currentSong.lyrics &&
     prevProps.isPlaying === nextProps.isPlaying &&
     prevProps.isActive === nextProps.isActive &&
     prevProps.repeatMode === nextProps.repeatMode &&

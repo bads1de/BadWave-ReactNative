@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { eq, inArray, desc } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { songs, sectionCache } from "@/lib/db/schema";
+import { SONG_LIST_COLUMNS } from "@/lib/db/songColumns";
 import { CACHE_CONFIG, CACHED_QUERIES } from "@/constants";
 import { mapSongRowToSong } from "@/lib/utils/songMapper";
 import Song from "@/types";
@@ -34,9 +35,9 @@ export function useGetLocalTrendSongs(
         return [];
       }
 
-      // 2. songs テーブルから実データを取得
+      // 2. songs テーブルから実データを取得（lyrics は一覧では除外）
       const result = await db
-        .select()
+        .select(SONG_LIST_COLUMNS)
         .from(songs)
         .where(inArray(songs.id, songIds))
         .orderBy(desc(songs.playCount));

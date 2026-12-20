@@ -49,20 +49,30 @@ export const songs = sqliteTable(
     likeCountIdx: index("songs_like_count_idx").on(table.likeCount),
     // ホーム/最新順の並び替え・範囲検索を高速化
     createdAtIdx: index("songs_created_at_idx").on(table.createdAt),
+    // ダウンロード済み曲の抽出・ストレージ容量集計を高速化（部分インデックス）
+    downloadedIdx: index("songs_downloaded_idx")
+      .on(table.songPath)
+      .where(sql`${table.songPath} IS NOT NULL`),
   })
 );
 
 /**
  * 2. Playlists: プレイリスト
  */
-export const playlists = sqliteTable("playlists", {
-  id: text("id").primaryKey(),
-  userId: text("user_id").notNull(),
-  title: text("title").notNull(),
-  imagePath: text("image_path"),
-  isPublic: integer("is_public", { mode: "boolean" }).default(false),
-  createdAt: text("created_at"),
-});
+export const playlists = sqliteTable(
+  "playlists",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    title: text("title").notNull(),
+    imagePath: text("image_path"),
+    isPublic: integer("is_public", { mode: "boolean" }).default(false),
+    createdAt: text("created_at"),
+  },
+  (table) => ({
+    userIdIdx: index("playlists_user_id_idx").on(table.userId),
+  })
+);
 
 /**
  * 3. Playlist Songs: プレイリスト内楽曲（中間テーブル）
@@ -106,24 +116,30 @@ export const likedSongs = sqliteTable(
 /**
  * 5. Spotlights: スポットライト（リール動画）
  */
-export const spotlights = sqliteTable("spotlights", {
-  id: text("id").primaryKey(),
-  title: text("title").notNull(),
-  author: text("author").notNull(),
-  description: text("description"),
-  genre: text("genre"),
+export const spotlights = sqliteTable(
+  "spotlights",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(),
+    author: text("author").notNull(),
+    description: text("description"),
+    genre: text("genre"),
 
-  // リモートURL
-  originalVideoPath: text("original_video_path"),
-  originalThumbnailPath: text("original_thumbnail_path"),
+    // リモートURL
+    originalVideoPath: text("original_video_path"),
+    originalThumbnailPath: text("original_thumbnail_path"),
 
-  // ローカルパス
-  videoPath: text("video_path"),
-  thumbnailPath: text("thumbnail_path"),
+    // ローカルパス
+    videoPath: text("video_path"),
+    thumbnailPath: text("thumbnail_path"),
 
-  createdAt: text("created_at"),
-  downloadedAt: integer("downloaded_at", { mode: "timestamp" }),
-});
+    createdAt: text("created_at"),
+    downloadedAt: integer("downloaded_at", { mode: "timestamp" }),
+  },
+  (table) => ({
+    createdAtIdx: index("spotlights_created_at_idx").on(table.createdAt),
+  })
+);
 
 /**
  * 6. Section Cache: セクションデータ（トレンド等の並び順キャッシュ）

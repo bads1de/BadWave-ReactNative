@@ -50,10 +50,7 @@ const toggleLike = async (
       { errorPrefix: LIKE_ERRORS.SUPABASE_DELETE_FAILED },
     );
 
-    // 2. Supabase の like_count をベストエフォート更新
-    await updateRemoteLikeCount(songId, -1);
-
-    // 3. ローカルDB更新をトランザクションでアトミックに反映
+    // 2. ローカルDB更新をトランザクションでアトミックに反映
     db.transaction((tx) => {
       tx.delete(likedSongs)
         .where(
@@ -67,6 +64,9 @@ const toggleLike = async (
         .where(eq(songs.id, songId))
         .run();
     });
+
+    // 3. Supabase の like_count はベストエフォートで非ブロッキング更新
+    void updateRemoteLikeCount(songId, -1);
   } else {
     // いいねを追加
     // 1. Supabase に追加（先に実行、リトライ付き）
@@ -79,10 +79,7 @@ const toggleLike = async (
       { errorPrefix: LIKE_ERRORS.SUPABASE_INSERT_FAILED },
     );
 
-    // 2. Supabase の like_count をベストエフォート更新
-    await updateRemoteLikeCount(songId, 1);
-
-    // 3. ローカルDB更新をトランザクションでアトミックに反映
+    // 2. ローカルDB更新をトランザクションでアトミックに反映
     db.transaction((tx) => {
       tx.insert(likedSongs)
         .values({
@@ -99,6 +96,9 @@ const toggleLike = async (
         .where(eq(songs.id, songId))
         .run();
     });
+
+    // 3. Supabase の like_count はベストエフォートで非ブロッキング更新
+    void updateRemoteLikeCount(songId, 1);
   }
 
   return !isCurrentlyLiked;

@@ -5,6 +5,7 @@ import m0000 from './0000_sharp_tinkerer.sql';
 import m0001 from './0001_zippy_reaper.sql';
 import m0002 from './0002_premium_crystal.sql';
 import m0003 from './0003_add_songs_created_at_idx.sql';
+import m0004 from './0004_add_missing_indexes.sql';
 
   export default {
     journal,
@@ -12,7 +13,8 @@ import m0003 from './0003_add_songs_created_at_idx.sql';
       m0000,
 m0001,
 m0002,
-m0003
+m0003,
+m0004
     }
   }
   

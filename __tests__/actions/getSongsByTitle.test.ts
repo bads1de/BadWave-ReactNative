@@ -1,49 +1,48 @@
 import getSongsByTitle from "@/actions/song/getSongsByTitle";
+import {
+  SUPABASE_LIST_LIMIT,
+  SUPABASE_SONG_LIST_COLUMNS,
+} from "@/lib/db/songColumns";
 import { mockFunctions } from "@/__mocks__/supabase";
 
-// supabaseのモックを設定
 jest.mock("@/lib/supabase", () => require("@/__mocks__/supabase"));
 
-// モックのエイリアス
-const { mockFrom, mockSelect, mockIlike, mockOrder } = mockFunctions;
+const { mockFrom, mockSelect, mockIlike, mockOrder, mockLimit } = mockFunctions;
 
-// テスト前にモックを設定
 beforeEach(() => {
   jest.clearAllMocks();
 });
 
 describe("getSongsByTitle", () => {
-  it("正常にタイトルで曲を検索できる", async () => {
-    // モックの設定
+  it("lyrics を含まない投影と LIMIT 付きでタイトル検索できる", async () => {
     const songs = [{ id: "s1" }, { id: "s2" }];
-    mockOrder.mockResolvedValueOnce({ data: songs, error: null });
+    mockLimit.mockResolvedValueOnce({ data: songs, error: null });
+    mockOrder.mockReturnValue({ limit: mockLimit });
     mockIlike.mockReturnValue({ order: mockOrder });
     mockSelect.mockReturnValue({ ilike: mockIlike });
     mockFrom.mockReturnValue({ select: mockSelect });
 
-    // テスト実行
     const result = await getSongsByTitle("test");
 
-    // 期待値を確認
     expect(result).toEqual(songs);
     expect(mockFrom).toHaveBeenCalledWith("songs");
-    expect(mockSelect).toHaveBeenCalledWith("*");
+    expect(mockSelect).toHaveBeenCalledWith(SUPABASE_SONG_LIST_COLUMNS);
+    expect(SUPABASE_SONG_LIST_COLUMNS).not.toContain("lyrics");
     expect(mockIlike).toHaveBeenCalledWith("title", "%test%");
     expect(mockOrder).toHaveBeenCalledWith("created_at", { ascending: false });
+    expect(mockLimit).toHaveBeenCalledWith(SUPABASE_LIST_LIMIT);
   });
 
   it("エラーが発生した場合", async () => {
-    // モックの設定
-    mockOrder.mockResolvedValueOnce({
+    mockLimit.mockResolvedValueOnce({
       data: null,
       error: { message: "error" },
     });
+    mockOrder.mockReturnValue({ limit: mockLimit });
     mockIlike.mockReturnValue({ order: mockOrder });
     mockSelect.mockReturnValue({ ilike: mockIlike });
     mockFrom.mockReturnValue({ select: mockSelect });
 
-    // テスト実行と期待値を確認
     await expect(getSongsByTitle("test")).rejects.toThrow("error");
   });
 });
-

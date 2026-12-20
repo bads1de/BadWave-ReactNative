@@ -1,40 +1,47 @@
-// 実際のコードをモックする
-// モックを実装する
 import getPlaylistsByTitle from "@/actions/playlist/getPlaylistsByTitle";
+import {
+  SUPABASE_LIST_LIMIT,
+  SUPABASE_PLAYLIST_COLUMNS,
+} from "@/lib/db/songColumns";
+import { mockFunctions } from "@/__mocks__/supabase";
 
-jest.mock("@/actions/playlist/getPlaylistsByTitle", () => ({
-  __esModule: true,
-  default: jest.fn(),
-}));
+jest.mock("@/lib/supabase", () => require("@/__mocks__/supabase"));
 
-// テスト前にモックを設定
+const { mockFrom, mockSelect, mockEq, mockIlike, mockOrder, mockLimit } =
+  mockFunctions;
+
 beforeEach(() => {
   jest.clearAllMocks();
-  (getPlaylistsByTitle as jest.Mock).mockImplementation(async () => []);
+  mockLimit.mockResolvedValue({ data: [], error: null });
+  mockOrder.mockReturnValue({ limit: mockLimit });
+  mockIlike.mockReturnValue({ order: mockOrder });
+  mockEq.mockReturnValue({ ilike: mockIlike });
+  mockSelect.mockReturnValue({ eq: mockEq });
+  mockFrom.mockReturnValue({ select: mockSelect });
 });
 
 describe("getPlaylistsByTitle", () => {
-  it("正常にタイトルでプレイリストを検索できる", async () => {
-    // モックを設定
+  it("明示カラム投影・is_public=true・LIMIT 付きでプレイリストを検索できる", async () => {
     const playlists = [{ id: "p1" }, { id: "p2" }];
-    (getPlaylistsByTitle as jest.Mock).mockResolvedValueOnce(playlists);
+    mockLimit.mockResolvedValueOnce({ data: playlists, error: null });
 
-    // テスト実行
     const result = await getPlaylistsByTitle("test");
 
-    // 期待値を確認
     expect(result).toEqual(playlists);
-    expect(getPlaylistsByTitle).toHaveBeenCalledWith("test");
+    expect(mockFrom).toHaveBeenCalledWith("playlists");
+    expect(mockSelect).toHaveBeenCalledWith(SUPABASE_PLAYLIST_COLUMNS);
+    expect(mockEq).toHaveBeenCalledWith("is_public", true);
+    expect(mockIlike).toHaveBeenCalledWith("title", "%test%");
+    expect(mockOrder).toHaveBeenCalledWith("created_at", { ascending: false });
+    expect(mockLimit).toHaveBeenCalledWith(SUPABASE_LIST_LIMIT);
   });
 
-  it("エラーが発生した場合", async () => {
-    // モックを設定
-    (getPlaylistsByTitle as jest.Mock).mockRejectedValueOnce(
-      new Error("error")
-    );
+  it("エラーが発生した場合は reject する", async () => {
+    mockLimit.mockResolvedValueOnce({
+      data: null,
+      error: { message: "error" },
+    });
 
-    // テスト実行と期待値を確認
     await expect(getPlaylistsByTitle("test")).rejects.toThrow("error");
   });
 });
-

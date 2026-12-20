@@ -1,39 +1,52 @@
-// 実際のコードをモックする
 import addPlaylistSong from "@/actions/playlist/addPlaylistSong";
-import getSongById from "@/actions/song/getSongById";
 import updatePlaylistImage from "@/actions/playlist/updatePlaylistImage";
+import { assertPlaylistOwnership } from "@/actions/playlist/assertPlaylistOwnership";
 import { mockFunctions } from "@/__mocks__/supabase";
 
-// supabaseのモックを設定
 jest.mock("@/lib/supabase", () => require("@/__mocks__/supabase"));
 jest.mock("@/lib/db/client", () => ({
   db: {
     insert: jest.fn(),
+    select: jest.fn(),
   },
 }));
 jest.mock("@/lib/db/schema", () => ({
   playlistSongs: "playlist_songs",
+  songs: {
+    id: "id",
+    originalImagePath: "originalImagePath",
+  },
 }));
-
-// モックの設定
-jest.mock("@/actions/song/getSongById");
+jest.mock("drizzle-orm", () => ({
+  eq: jest.fn((field, value) => ({ op: "eq", field, value })),
+}));
+jest.mock("@/actions/playlist/assertPlaylistOwnership", () => ({
+  assertPlaylistOwnership: jest.fn(),
+}));
 jest.mock("@/actions/playlist/updatePlaylistImage");
 
-// モックのエイリアス
-const { mockFrom, mockInsert, mockSelect, mockEq, mockSingle } = mockFunctions;
+const { mockFrom, mockInsert, mockSelect, mockEq, mockMaybeSingle } =
+  mockFunctions;
 const { db } = require("@/lib/db/client");
 const mockLocalInsert = jest.fn();
 const mockInsertSingle = jest.fn();
 const mockInsertSelect = jest.fn(() => ({ single: mockInsertSingle }));
+const mockLocalLimit = jest.fn();
+const mockLocalWhere = jest.fn(() => ({ limit: mockLocalLimit }));
+const mockLocalFrom = jest.fn(() => ({ where: mockLocalWhere }));
 
-// テスト前にモックを設定
 beforeEach(() => {
   jest.clearAllMocks();
   db.insert.mockReturnValue({ values: mockLocalInsert });
   mockLocalInsert.mockResolvedValue(undefined);
-  // 所有権チェック (playlists select) は成功させる
-  mockSingle.mockResolvedValue({ data: { id: "playlist123" }, error: null });
-  mockEq.mockReturnValue({ eq: mockEq, single: mockSingle });
+  db.select.mockReturnValue({ from: mockLocalFrom });
+  mockLocalLimit.mockResolvedValue([]);
+  (assertPlaylistOwnership as jest.Mock).mockResolvedValue({
+    id: "playlist123",
+    image_path: null,
+  });
+  mockMaybeSingle.mockResolvedValue({ data: null, error: null });
+  mockEq.mockReturnValue({ eq: mockEq, maybeSingle: mockMaybeSingle });
   mockSelect.mockReturnValue({ eq: mockEq });
   mockInsertSingle.mockResolvedValue({
     data: { id: "server-row-1", created_at: "2025-01-01T00:00:00Z" },
@@ -41,12 +54,7 @@ beforeEach(() => {
   });
   mockInsert.mockReturnValue({ select: mockInsertSelect });
   mockFrom.mockReturnValue({ select: mockSelect, insert: mockInsert });
-  (getSongById as jest.Mock).mockImplementation(async () => ({
-    id: "s1",
-    title: "Song1",
-    image_path: "/test/image.jpg",
-  }));
-  (updatePlaylistImage as jest.Mock).mockImplementation(async () => {});
+  (updatePlaylistImage as jest.Mock).mockResolvedValue(undefined);
 });
 
 describe("addPlaylistSong", () => {
@@ -54,19 +62,17 @@ describe("addPlaylistSong", () => {
   const userId = "user456";
   const songId = "song789";
 
-  it("正常に曲を追加し、画像も更新される", async () => {
-    // テスト実行
-    await addPlaylistSong({ playlistId, userId, songId });
-
-    // 期待値を確認
-    expect(mockFrom).toHaveBeenCalledWith("playlists");
-    expect(mockFrom).toHaveBeenCalledWith("playlist_songs");
-    expect(mockInsert).toHaveBeenCalledWith({
-      playlist_id: playlistId,
-      user_id: userId,
-      song_id: songId,
-      song_type: "regular",
+  it("既にプレイリストに image_path がある場合、所有権チェック+INSERT の2往復のみで完了する", async () => {
+    (assertPlaylistOwnership as jest.Mock).mockResolvedValueOnce({
+      id: playlistId,
+      image_path: "https://cdn.example.com/existing.jpg",
     });
+
+    const res = await addPlaylistSong({ playlistId, userId, songId });
+
+    expect(assertPlaylistOwnership).toHaveBeenCalledWith(playlistId, userId);
+    expect(mockFrom).toHaveBeenCalledTimes(1);
+    expect(mockFrom).toHaveBeenCalledWith("playlist_songs");
     expect(db.insert).toHaveBeenCalledWith("playlist_songs");
     expect(mockLocalInsert).toHaveBeenCalledWith({
       id: "server-row-1",
@@ -74,42 +80,87 @@ describe("addPlaylistSong", () => {
       songId,
       addedAt: "2025-01-01T00:00:00Z",
     });
-    expect(getSongById).toHaveBeenCalledWith(songId);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(updatePlaylistImage).not.toHaveBeenCalled();
+    expect(res).toEqual({ playlistId, imagePath: null });
+  });
+
+  it("image_path が未設定でローカル SQLite に originalImagePath がある場合、Supabase songs を参照せず skipOwnershipCheck で更新する", async () => {
+    mockLocalLimit.mockResolvedValueOnce([
+      { originalImagePath: "https://cdn.example.com/remote-song.jpg" },
+    ]);
+
+    const res = await addPlaylistSong({ playlistId, userId, songId });
+
+    expect(db.select).toHaveBeenCalledWith({
+      originalImagePath: "originalImagePath",
+    });
+    expect(mockFrom).toHaveBeenCalledTimes(1);
+    expect(mockFrom).toHaveBeenCalledWith("playlist_songs");
     expect(updatePlaylistImage).toHaveBeenCalledWith(
       playlistId,
-      "/test/image.jpg",
-      userId
+      "https://cdn.example.com/remote-song.jpg",
+      userId,
+      { skipOwnershipCheck: true },
     );
+    expect(res).toEqual({
+      playlistId,
+      imagePath: "https://cdn.example.com/remote-song.jpg",
+    });
+  });
+
+  it("image_path が未設定でローカル SQLite に曲がない場合、Supabase songs から image_path のみ取得して更新する", async () => {
+    mockLocalLimit.mockResolvedValueOnce([]);
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { image_path: "https://cdn.example.com/fallback.jpg" },
+      error: null,
+    });
+
+    const res = await addPlaylistSong({ playlistId, userId, songId });
+
+    expect(mockFrom).toHaveBeenCalledWith("songs");
+    expect(mockSelect).toHaveBeenCalledWith("image_path");
+    expect(mockEq).toHaveBeenCalledWith("id", songId);
+    expect(updatePlaylistImage).toHaveBeenCalledWith(
+      playlistId,
+      "https://cdn.example.com/fallback.jpg",
+      userId,
+      { skipOwnershipCheck: true },
+    );
+    expect(res).toEqual({
+      playlistId,
+      imagePath: "https://cdn.example.com/fallback.jpg",
+    });
   });
 
   it("他人のプレイリストには追加できない", async () => {
-    mockSingle.mockResolvedValueOnce({
-      data: null,
-      error: { message: "0 rows" },
-    });
+    (assertPlaylistOwnership as jest.Mock).mockRejectedValueOnce(
+      new Error("Forbidden"),
+    );
 
     await expect(
-      addPlaylistSong({ playlistId, userId: "attacker", songId })
-    ).rejects.toThrow();
+      addPlaylistSong({ playlistId, userId: "attacker", songId }),
+    ).rejects.toThrow("Forbidden");
     expect(mockInsert).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();
   });
 
   it("曲追加時にエラーが発生した場合", async () => {
-    // モックを設定
     mockInsertSingle.mockResolvedValueOnce({
       data: null,
       error: { message: "DB error" },
     });
 
-    // テスト実行と期待値を確認
     await expect(
-      addPlaylistSong({ playlistId, userId, songId })
+      addPlaylistSong({ playlistId, userId, songId }),
     ).rejects.toThrow("DB error");
   });
 
   it("サムネイル更新に失敗しても曲追加自体は成功する", async () => {
     const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockLocalLimit.mockResolvedValueOnce([
+      { originalImagePath: "https://cdn.example.com/song.jpg" },
+    ]);
     (updatePlaylistImage as jest.Mock).mockRejectedValueOnce(
       new Error("Image update failed"),
     );
@@ -121,19 +172,16 @@ describe("addPlaylistSong", () => {
     warnSpy.mockRestore();
   });
 
-  it("曲に画像がない場合", async () => {
-    // モックを設定
-    (getSongById as jest.Mock).mockImplementationOnce(async () => ({
-      id: "s1",
-      title: "Song1",
-      image_path: null,
-    }));
+  it("曲に画像がない場合、updatePlaylistImage を呼ばない", async () => {
+    mockLocalLimit.mockResolvedValueOnce([{ originalImagePath: null }]);
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { image_path: null },
+      error: null,
+    });
 
-    // テスト実行
-    await addPlaylistSong({ playlistId, userId, songId });
+    const res = await addPlaylistSong({ playlistId, userId, songId });
 
-    // 期待値を確認
-    expect(getSongById).toHaveBeenCalledWith(songId);
     expect(updatePlaylistImage).not.toHaveBeenCalled();
+    expect(res).toEqual({ playlistId, imagePath: null });
   });
 });

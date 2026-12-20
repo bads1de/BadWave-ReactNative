@@ -46,13 +46,14 @@ describe("useGetLocalSongById", () => {
     (db.select as jest.Mock).mockReturnValue({ from: mockFrom });
   };
 
-  it("楽曲IDに基づきSQLiteから楽曲データを取得できる", async () => {
+  it("楽曲IDに基づきSQLiteから楽曲データを lyrics を含めて取得できる", async () => {
     const mockSong = {
       id: "s1",
       userId: "u1",
       title: "Title",
       author: "Author",
       originalSongPath: "orig-path",
+      lyrics: "Full song lyrics",
       playCount: 5,
       createdAt: "2024-01-01",
     };
@@ -65,10 +66,12 @@ describe("useGetLocalSongById", () => {
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
+    expect(db.select).toHaveBeenCalledWith();
     expect(result.current.data).toEqual(
       expect.objectContaining({
         id: "s1",
         title: "Title",
+        lyrics: "Full song lyrics",
         count: "5",
       }),
     );

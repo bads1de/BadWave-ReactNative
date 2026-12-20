@@ -75,6 +75,13 @@ jest.mock("@/components/onRepeat/OnRepeat", () => ({
   __esModule: true,
   default: "OnRepeat",
 }));
+const mockUseGetLocalSongById = jest.fn((_songId?: string) => ({
+  data: null as { lyrics?: string } | null,
+}));
+jest.mock("@/hooks/data/useGetLocalSongById", () => ({
+  useGetLocalSongById: (songId?: string) => mockUseGetLocalSongById(songId),
+}));
+
 jest.mock("@/components/common/MarqueeText", () => {
   const React = require("react");
   const { Text } = require("react-native");
@@ -117,6 +124,7 @@ describe("Player", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseGetLocalSongById.mockReturnValue({ data: null });
     mockVideoPlayerInstance.muted = false;
     mockVideoPlayerInstance.loop = false;
     mockVideoPlayerInstance.keepScreenOnWhilePlaying = true;
@@ -329,5 +337,71 @@ describe("Player", () => {
     expect(mockLyric).toHaveBeenCalledWith(
       expect.objectContaining({ isCurrentTrack: false }),
     );
+  });
+
+  describe("歌詞の単曲遅延取得（T2-7）", () => {
+    it("currentSong.lyrics が undefined のとき useGetLocalSongById(id) で取得し Lyric を表示する", () => {
+      mockUseGetLocalSongById.mockReturnValue({
+        data: { lyrics: "遅延取得した歌詞" },
+      });
+
+      const { getByTestId } = render(<Player {...mockProps} />);
+
+      expect(mockUseGetLocalSongById).toHaveBeenCalledWith("song1");
+      expect(getByTestId("lyrics-component")).toBeTruthy();
+      expect(mockLyric).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lyrics: "遅延取得した歌詞",
+          songTitle: "テスト曲",
+          artistName: "テストアーティスト",
+          isCurrentTrack: true,
+        }),
+      );
+    });
+
+    it("currentSong.lyrics が既にあるときは useGetLocalSongById(undefined) を呼び出し初期歌詞を表示する", () => {
+      const songWithLyrics = {
+        ...mockSong,
+        lyrics: "既存の歌詞",
+      };
+
+      const { getByTestId } = render(
+        <Player {...mockProps} currentSong={songWithLyrics} />,
+      );
+
+      expect(mockUseGetLocalSongById).toHaveBeenCalledWith(undefined);
+      expect(getByTestId("lyrics-component")).toBeTruthy();
+      expect(mockLyric).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lyrics: "既存の歌詞",
+        }),
+      );
+    });
+
+    it("currentSong.lyrics が undefined かつ DB 取得結果に歌詞がない場合は Lyric をレンダリングしない", () => {
+      mockUseGetLocalSongById.mockReturnValue({ data: null });
+
+      const { queryByTestId, rerender } = render(<Player {...mockProps} />);
+      expect(queryByTestId("lyrics-component")).toBeNull();
+
+      mockUseGetLocalSongById.mockReturnValue({ data: { lyrics: undefined } });
+      rerender(<Player {...mockProps} isPlaying={true} />);
+      expect(queryByTestId("lyrics-component")).toBeNull();
+    });
+
+    it("isActive=false のとき遅延取得された歌詞にも isCurrentTrack=false が渡る", () => {
+      mockUseGetLocalSongById.mockReturnValue({
+        data: { lyrics: "遅延取得した歌詞" },
+      });
+
+      render(<Player {...mockProps} isActive={false} />);
+
+      expect(mockLyric).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lyrics: "遅延取得した歌詞",
+          isCurrentTrack: false,
+        }),
+      );
+    });
   });
 });

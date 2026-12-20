@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { db } from "@/lib/db/client";
 import { songs } from "@/lib/db/schema";
+import { SONG_LIST_COLUMNS } from "@/lib/db/songColumns";
 import { desc } from "drizzle-orm";
 import { CACHED_QUERIES } from "@/constants";
 import { mapSongRowToSong } from "@/lib/utils/songMapper";
@@ -14,7 +15,7 @@ export function useGetLocalSongs() {
     queryKey: [CACHED_QUERIES.songs, "local"],
     queryFn: async () => {
       const result = await db
-        .select()
+        .select(SONG_LIST_COLUMNS)
         .from(songs)
         .orderBy(desc(songs.createdAt));
 

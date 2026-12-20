@@ -1,6 +1,7 @@
 import { isNotNull } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { songs } from "@/lib/db/schema";
+import { SONG_LIST_COLUMNS } from "@/lib/db/songColumns";
 import { mapSongRowToSong } from "@/lib/utils/songMapper";
 import Song from "@/types";
 
@@ -10,7 +11,7 @@ import Song from "@/types";
  */
 const getDownloadedSongs = async (): Promise<Song[]> => {
   const rows = await db
-    .select()
+    .select(SONG_LIST_COLUMNS)
     .from(songs)
     .where(isNotNull(songs.songPath));
 

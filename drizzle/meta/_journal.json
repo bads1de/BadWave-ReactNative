@@ -29,6 +29,13 @@
       "when": 1784330045509,
       "tag": "0003_add_songs_created_at_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797738808670,
+      "tag": "0004_add_missing_indexes",
+      "breakpoints": true
     }
   ]
 }

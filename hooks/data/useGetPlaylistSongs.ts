@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { playlistSongs, songs } from "@/lib/db/schema";
+import { SONG_LIST_COLUMNS } from "@/lib/db/songColumns";
 import { CACHE_CONFIG, CACHED_QUERIES } from "@/constants";
 import Song from "@/types";
 import { mapSongRowToSong } from "@/lib/utils/songMapper";
@@ -26,11 +27,11 @@ export function useGetPlaylistSongs(playlistId?: string) {
       }
 
       // SQLite から直接取得（ローカルファースト）
-      // playlist_songs と songs を JOIN
+      // playlist_songs と songs を JOIN（lyrics は一覧では除外）
       const result = await db
         .select({
           addedAt: playlistSongs.addedAt,
-          song: songs,
+          song: SONG_LIST_COLUMNS,
         })
         .from(playlistSongs)
         .innerJoin(songs, eq(playlistSongs.songId, songs.id))
@@ -55,4 +56,3 @@ export function useGetPlaylistSongs(playlistId?: string) {
 }
 
 export default useGetPlaylistSongs;
-
