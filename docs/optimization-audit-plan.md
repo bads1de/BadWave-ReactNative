@@ -569,7 +569,7 @@
 
 ### Stage 4: バンドル・アセット・ビルド設定の大型削減（Phase B と合流・実機スモークテスト必須）
 
-- [ ] **T1-12 + T2-12**: `lucide-react-native` 個別 import 化（-1.18 MB）＋残存 `Ionicons` 13 ファイル Lucide 統一（-390 KB）＋`date-fns` 排除（-162.5 KB）＋`MaterialSymbols_400Regular.ttf` 除外（-967 KB） → **計 約 -2.7 MB（JS + アセット）削減**
+- [x] **T1-12 + T2-12**（Stage 4-A 完了: 2026-12-23）: `lucide-react-native` 個別 import 化（Babel プラグイン）＋残存 `Ionicons` 15 ファイル Lucide 統一（-390 KB）＋`date-fns` 排除（-162.5 KB）＋`MaterialSymbols_400Regular.ttf` 除外（-967 KB） → **モジュール 4,259 → 2,459（-1,800 mods / -42.3%）、アセット 42 → 40（-1.36 MB）**
 - [ ] **T1-13**: `metro.config.js` `inlineRequires: true` 有効化（実機スモークテスト必須）
 - [ ] **T3-5**: Phase B 漏れ依存・`babel.config.js` / `metro.config.js` 整理・`expo-sqlite` `enableFTS: false`（Phase B の Prebuild 時に統合）・ジャンル画像 8 枚の WebP 追加チューニング（任意）
 - [ ] **T3-1**: `eas.json` `preview` プロファイルで実験的 Metro Tree Shaking 検証 → 全機能回帰パス後に `production` 展開
@@ -808,3 +808,23 @@ Stage 3 完了後に並列監査を実施し、以下のエッジケース・競
 - **Stage 3-D/3-E 監査修正（High/Medium 7 件＋軽微 2 件）**: `TrackPlayer/utils.ts`（`readDirectoryAsync` 失敗時の `null` 返却と `getInfoAsync` フォールバック・NFC 正規化）、`TrackPlayer/hooks.ts`（`unshuffleQueue` 先頭側除去、`addToQueue` 世代検証・範囲クランプ・シャッフル時 `originalQueue` 保持）、`OfflineStorageService.ts`（呼び出し元参照カウント＋キャンセル直後再要求の `.tmp` 清掃待機、`ensureDownloadDirectory` 例外再送出、`setLocalPaths` 失敗時ロールバック、`clearAllDownloads` の進行中 DL 中断待機）、`useBulkDownload.ts`（`song.id` 重複排除、`cancel()` 時キャッシュ無効化）、`AuthProvider.tsx`（iOS `"unknown"` 初期状態保護）、`PlayerService.ts` / `AppInitializerProvider.tsx`（`setCommands` 失敗の再試行許容、`subscribePlayerSetupSuccess` によるバナー自動解除）、`NextSong.tsx`（`activeIndexHint` による重複 `mediaId` 解決）、`app/_layout.tsx`（`preventAutoHideAsync` 拒否吸収）
 - **Stage 1〜3 横断監査 High 3 件**: `AppInitializerProvider.tsx`（マイグレーション完了直後の `useLayoutEffect` で `PRAGMA foreign_keys = OFF;` を再適用）、`AuthProvider.tsx`（`SIGNED_OUT` を挟まない直接アカウント切替でもローカル DB・`SYNC_STORAGE_KEY`・ユーザーキャッシュを清掃）、`useSpotlightPlayer.ts`（`useAppState()` によるバックグラウンド一時停止、`keepScreenOnWhilePlaying = false`、`resolvedSource` メモ化）
 - **最終検証結果**: `npx tsc --noEmit` **PASS（0 errors）** / `npx eslint . --ext .js,.jsx,.ts,.tsx` **PASS（0 errors, 7 warnings）** / `npm test -- --watchAll=false` **PASS（191/191 suites, 1,372 passed, 2 skipped, 1,374 total）**
+
+---
+
+## Stage 4-A 実施記録（2026-12-23 完了）
+
+### 変更サマリー
+
+| 項目 | 主な変更ファイル・実施内容 |
+| --- | --- |
+| **T1-12（`lucide-react-native` 個別 import 化）** | `scripts/babel-plugin-lucide-imports.js`（新規: `node_modules/lucide-react-native/dist/esm/lucide-react-native.js` から全エイリアス含む正確なマッピングを構築し、非テストビルド時に `lucide-react-native/dist/esm/icons/<name>.js` へ自動変換）、`babel.config.js`（`!api.env("test")` 時のみプラグイン有効化） |
+| **T2-12（`MaterialSymbols` 除外・`Ionicons` 統一・`date-fns` 排除）** | `lib/stubs/materialSymbolsStub.js`（新規）・`metro.config.js`（`@expo-google-fonts/material-symbols/*` をスタブへリダイレクトし 967 KB フォントを除外）、残存 `@expo/vector-icons/Ionicons` 15 ファイル（`app/(tabs)/playlist/[playlistId].tsx`, `TrendBoard.tsx`, `ConfirmModal.tsx`, `CustomToast.tsx`, `Error.tsx`, `LikeButton.tsx`, `NetworkStatusBar.tsx`, `SettingItem.tsx`, `app/(tabs)/account.tsx`, `BulkDownloadModal.tsx`, `DownloadButton.tsx`, `ListItem.tsx`, `SongItem.tsx`, `OnRepeatPlayer.tsx`, `DeletePlaylistSongsBtn.tsx`, `SearchHistory.tsx`）を `lucide-react-native` へ統一、`lib/utils/trendFilter.ts` を月末・うるう年丸め対応の純粋 TS へ置換、`package.json`・`package-lock.json` から `@expo/vector-icons`・`date-fns` を削除し、`jest.setup.js` およびテスト 23 ファイルの旧 `@expo/vector-icons` モックを整理 |
+
+### 実測検証結果（Stage 4-A 全体検証）
+
+| 検証項目 | 結果 | 詳細・内訳 |
+| --- | --- | --- |
+| Android バンドル実測 (`npx expo export --platform android --clear`) | **大幅削減確認** | モジュール数: `4,259` → **`2,459`（-1,800 mods / -42.3%）**、バンドル時間: `75.6s` → **`36.3s`**、アセット: `42` → **`40`**（`MaterialSymbols_400Regular.ttf` 967 KB・`Ionicons.ttf` 390 KB が完全消滅、**-1.36 MB**）、Hermes `.hbc`: `5,979,414 B`（約 5.70 MiB） |
+| 型チェック (`npx tsc --noEmit`) | **PASS（0 errors）** | プロダクション・テスト全ファイル 0 errors |
+| Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx`) | **PASS（0 errors, 7 warnings）** | 既存警告 7 件のみ・新規警告 0 件 |
+| 単体テスト (`npm test -- --watchAll=false`) | **PASS（191/191 suites）** | `1374 passed, 2 skipped, 1376 total`（`node_modules` から両パッケージ除去後に再検証。`trendFilter.test.ts` 月末・うるう年・年跨ぎテスト追加、`jest.setup.js`・関連テスト群から旧 `@expo/vector-icons` モックを削除） |
