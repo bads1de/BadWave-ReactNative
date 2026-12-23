@@ -570,9 +570,9 @@
 ### Stage 4: バンドル・アセット・ビルド設定の大型削減（Phase B と合流・実機スモークテスト必須）
 
 - [x] **T1-12 + T2-12**（Stage 4-A 完了: 2026-12-23）: `lucide-react-native` 個別 import 化（Babel プラグイン）＋残存 `Ionicons` 15 ファイル Lucide 統一（-390 KB）＋`date-fns` 排除（-162.5 KB）＋`MaterialSymbols_400Regular.ttf` 除外（-967 KB） → **モジュール 4,259 → 2,459（-1,800 mods / -42.3%）、アセット 42 → 40（-1.36 MB）**
-- [ ] **T1-13**: `metro.config.js` `inlineRequires: true` 有効化（実機スモークテスト必須）
-- [ ] **T3-5**: Phase B 漏れ依存・`babel.config.js` / `metro.config.js` 整理・`expo-sqlite` `enableFTS: false`（Phase B の Prebuild 時に統合）・ジャンル画像 8 枚の WebP 追加チューニング（任意）
-- [ ] **T3-1**: `eas.json` `preview` プロファイルで実験的 Metro Tree Shaking 検証 → 全機能回帰パス後に `production` 展開
+- [x] **T1-13**（Stage 4-B 完了: 2026-12-23 / 実機スモークテスト待ち）: `metro.config.js` `inlineRequires: true`（＋`experimentalImportSupport: true`）有効化
+- [x] **T3-5**（Stage 4-B 完了: 2026-12-23 / ジャンル画像 WebP 化は任意）: Phase B 漏れ依存 4 件削除（`@react-navigation/bottom-tabs`, `@react-navigation/native`, `@testing-library/react`, `@testing-library/dom`）・`babel-preset-expo` の `devDependencies` 移動・`reset-project` 削除・`babel.config.js` / `metro.config.js` 整理・`app.json` `expo-sqlite` `enableFTS: false` 設定
+- [x] **T3-1**（Stage 4-B `preview` 適用完了: 2026-12-23 / `production` 展開は実機回帰後）: `eas.json` `preview` プロファイルに `EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1` + `EXPO_UNSTABLE_TREE_SHAKING=1` を設定し Android エクスポート実測（`.hbc`: **6,062,304 B → 5,848,443 B / -208.8 KB**）
 
 ---
 
@@ -828,3 +828,25 @@ Stage 3 完了後に並列監査を実施し、以下のエッジケース・競
 | 型チェック (`npx tsc --noEmit`) | **PASS（0 errors）** | プロダクション・テスト全ファイル 0 errors |
 | Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx`) | **PASS（0 errors, 7 warnings）** | 既存警告 7 件のみ・新規警告 0 件 |
 | 単体テスト (`npm test -- --watchAll=false`) | **PASS（191/191 suites）** | `1374 passed, 2 skipped, 1376 total`（`node_modules` から両パッケージ除去後に再検証。`trendFilter.test.ts` 月末・うるう年・年跨ぎテスト追加、`jest.setup.js`・関連テスト群から旧 `@expo/vector-icons` モックを削除） |
+
+---
+
+## Stage 4-B 実施記録（2026-12-23 完了）
+
+### 変更サマリー
+
+| 項目 | 主な変更ファイル・実施内容 |
+| --- | --- |
+| **T1-13（`inlineRequires: true`）** | `metro.config.js` の `transformer.getTransformOptions` をデフォルト設定を継承しつつラップし、`experimentalImportSupport: true` + `inlineRequires: true` を有効化 |
+| **T3-5（Phase B 漏れ依存・設定整理）** | `babel.config.js`（廃止済み `unstable_transformImportMeta` 削除）、`metro.config.js`（`sourceExts` 重複 `"mjs"`/`"cjs"` 削除＋`blockList` へ `__tests__`/`__mocks__`/`docs`/`local_build` 追加）、`app.json`（`expo-sqlite` `enableFTS: false`）、`package.json` / `package-lock.json`（`@react-navigation/bottom-tabs`・`@react-navigation/native`・`@testing-library/react`・`@testing-library/dom` 削除、`babel-preset-expo` を `devDependencies` 移動、`reset-project` スクリプト削除、`removed 18 packages`）、`jest.setup.js`・テスト 17 ファイル（`expo-router/react-navigation` および `@testing-library/react-native` 統一） |
+| **T3-1（`preview` 実験的 Tree Shaking）** | `eas.json` の `build.preview.env` に `EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH: "1"`・`EXPO_UNSTABLE_TREE_SHAKING: "1"` を追加（`production` は実機全機能回帰テスト後に展開） |
+
+### 実測検証結果（Stage 4-B 全体検証）
+
+| 検証項目 | 結果 | 詳細・内訳 |
+| --- | --- | --- |
+| Android バンドル実測（通常 + `inlineRequires: true`） | **PASS** | `2,454 modules` / `40 assets` / Hermes `.hbc`: `6,062,304 B`（約 5.78 MiB） |
+| Android バンドル実測（`preview` Tree Shaking 有効） | **追加削減確認** | `2,459 modules` / `40 assets` / Hermes `.hbc`: **`5,848,443 B`**（約 5.58 MiB、通常比 **-208.8 KB**、Stage 4-A 比 **-127.9 KB**） |
+| 型チェック (`npx tsc --noEmit`) | **PASS（0 errors）** | プロダクション・テスト全ファイル 0 errors |
+| Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx`) | **PASS（0 errors, 7 warnings）** | 既存警告 7 件のみ・新規警告 0 件 |
+| 単体テスト (`npm test -- --watchAll=false`) | **PASS（191/191 suites）** | `1374 passed, 2 skipped, 1376 total`（不要依存 18 パッケージ除去後に再検証） |
