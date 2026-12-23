@@ -6,7 +6,7 @@ import {
   Alert,
   View,
 } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { CheckCircle2, CloudDownload } from "lucide-react-native";
 import Song from "@/types";
 import {
   useDownloadStatus,
@@ -95,12 +95,15 @@ function DownloadButtonComponent({
   if (readOnly) {
     return (
       <View style={[styles.button, style]} testID="download-status-icon">
-        <Ionicons
-          name={isDownloaded ? "cloud-done" : "cloud-download-outline"}
-          size={size}
-          color={color}
-          style={{ opacity: !isDownloaded && !isOnline ? 0.4 : 1 }}
-        />
+        {isDownloaded ? (
+          <CheckCircle2 size={size} color={color} />
+        ) : (
+          <CloudDownload
+            size={size}
+            color={color}
+            style={{ opacity: !isOnline ? 0.4 : 1 }}
+          />
+        )}
       </View>
     );
   }
@@ -113,7 +116,7 @@ function DownloadButtonComponent({
         onPress={handleDelete}
         style={[styles.button, style]}
       >
-        <Ionicons name="cloud-done" size={size} color={color} />
+        <CheckCircle2 size={size} color={color} />
       </TouchableOpacity>
     );
   }
@@ -129,8 +132,7 @@ function DownloadButtonComponent({
       style={[styles.button, style]}
       disabled={isDownloadDisabled}
     >
-      <Ionicons
-        name="cloud-download-outline"
+      <CloudDownload
         size={size}
         color={color}
         style={{ opacity: isDownloadDisabled ? 0.4 : 1 }}

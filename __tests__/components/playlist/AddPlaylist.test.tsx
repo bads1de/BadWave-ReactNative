@@ -26,7 +26,6 @@ jest.mock("@/hooks/mutations/useMutatePlaylistSong", () => ({
   useMutatePlaylistSong: jest.fn(),
 }));
 jest.mock("react-native-toast-message", () => ({ show: jest.fn() }));
-jest.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 jest.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
 jest.spyOn(Alert, "alert");
 

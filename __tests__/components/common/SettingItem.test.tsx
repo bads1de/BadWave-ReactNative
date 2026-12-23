@@ -1,6 +1,7 @@
 import React from "react";
 import { render, fireEvent } from "@testing-library/react-native";
 import { SettingItem } from "@/components/common/SettingItem";
+import { User } from "lucide-react-native";
 
 jest.mock("@/hooks/stores/useThemeStore", () => ({
   useThemeStore: jest.fn((selector) =>
@@ -10,10 +11,6 @@ jest.mock("@/hooks/stores/useThemeStore", () => ({
       },
     })
   ),
-}));
-
-jest.mock("@expo/vector-icons", () => ({
-  Ionicons: ({ name, size, color }: any) => null,
 }));
 
 describe("SettingItem", () => {
@@ -41,7 +38,7 @@ describe("SettingItem", () => {
 
   it("should render with icon", () => {
     const { getByText } = render(
-      <SettingItem title="Account" icon="person" />
+      <SettingItem title="Account" icon={User} />
     );
     expect(getByText("Account")).toBeTruthy();
   });

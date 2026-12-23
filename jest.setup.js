@@ -104,40 +104,6 @@ jest.mock("expo-blur", () => {
   };
 });
 
-// @expo/vector-iconsのモック
-jest.mock("@expo/vector-icons", () => {
-  const React = require("react");
-  const { View } = require("react-native");
-
-  // 各アイコンファミリーをモックするコンポーネント
-  const MockIcon = (props) => {
-    return React.createElement(View, {
-      testID: props.testID || "icon-mock",
-      ...props,
-    });
-  };
-
-  return {
-    __esModule: true,
-    Ionicons: MockIcon,
-    MaterialCommunityIcons: MockIcon,
-    FontAwesome: MockIcon,
-    // 必要に応じて他のアイコンセットを追加
-  };
-});
-
-jest.mock("@expo/vector-icons/Ionicons", () => {
-  const React = require("react");
-  const { View } = require("react-native");
-  return {
-    __esModule: true,
-    default: (props) =>
-      React.createElement(View, {
-        testID: props.testID || "icon-mock",
-        ...props,
-      }),
-  };
-});
 
 // expo-sqlite のモック
 jest.mock("expo-sqlite", () => ({

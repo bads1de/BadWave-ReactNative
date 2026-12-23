@@ -75,7 +75,6 @@ jest.mock("@/actions/playlist/getPublicPlaylistById", () => ({
 }));
 
 // 外部ライブラリのモック
-jest.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 const mockImage = jest.fn((_props: any) => null);
 jest.mock("expo-image", () => ({
   Image: (props: any) => mockImage(props),

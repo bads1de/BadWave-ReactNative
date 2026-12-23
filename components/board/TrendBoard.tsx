@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { ImageBackground } from "expo-image";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { PlayCircle } from "lucide-react-native";
 import { usePlayControls } from "@/hooks/audio/useAudioPlayer";
 import { LinearGradient } from "expo-linear-gradient";
 import Song from "@/types";
@@ -84,8 +84,7 @@ const TrendItem = memo(
               {song.author}
             </Text>
             <View style={styles.statsContainer}>
-              <Ionicons
-                name="play-circle"
+              <PlayCircle
                 size={16}
                 color={isDisabled ? "#666" : colors.primary}
               />

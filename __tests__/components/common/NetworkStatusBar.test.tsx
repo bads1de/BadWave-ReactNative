@@ -20,9 +20,6 @@ jest.mock("@/providers/SyncProvider", () => ({
   useSync: () => mockUseSync(),
 }));
 
-jest.mock("@expo/vector-icons", () => ({
-  Ionicons: ({ name, size, color }: any) => null,
-}));
 
 describe("NetworkStatusBar", () => {
   beforeEach(() => {

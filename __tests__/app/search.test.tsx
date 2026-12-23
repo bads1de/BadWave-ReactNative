@@ -83,7 +83,6 @@ jest.mock("@/hooks/stores/useSearchHistoryStore", () => ({
 jest.mock("@/hooks/common/useDebounce", () => ({
   useDebounce: jest.fn((value) => value),
 }));
-jest.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 jest.mock("expo-router", () => ({ useRouter: jest.fn() }));
 jest.mock("@/actions/song/getSongsByTitle", () => ({
   __esModule: true,

@@ -1,6 +1,6 @@
 import React, { useCallback } from "react";
 import { View, StyleSheet, TouchableOpacity, StatusBar } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { ArrowLeft } from "lucide-react-native";
 import Toast from "react-native-toast-message";
 import Song from "@/types";
 import { useOnRepeatStore } from "@/hooks/stores/useOnRepeatStore";
@@ -69,7 +69,7 @@ export default function OnRepeatPlayer() {
           onPress={handleClose}
           testID="close-button"
         >
-          <Ionicons name="arrow-back" size={24} color="#fff" />
+          <ArrowLeft size={24} color="#fff" />
         </TouchableOpacity>
       </View>
 

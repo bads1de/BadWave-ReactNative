@@ -15,8 +15,7 @@ import Animated, {
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { Play, Heart } from "lucide-react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { CheckCircle2, CloudDownload, Heart, Play } from "lucide-react-native";
 import Song from "@/types";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 import { useRouter } from "expo-router";
@@ -179,12 +178,19 @@ function SongItem({
                 </View>
               </View>
               <View style={styles.downloadIconContainer} testID="download-status-icon">
-                <Ionicons
-                  name={isDownloaded ? "cloud-done" : "cloud-download-outline"}
-                  size={14}
-                  color="white"
-                  style={{ opacity: downloadIconOpacity }}
-                />
+                {isDownloaded ? (
+                  <CheckCircle2
+                    size={14}
+                    color="white"
+                    style={{ opacity: downloadIconOpacity }}
+                  />
+                ) : (
+                  <CloudDownload
+                    size={14}
+                    color="white"
+                    style={{ opacity: downloadIconOpacity }}
+                  />
+                )}
               </View>
             </View>
           </View>

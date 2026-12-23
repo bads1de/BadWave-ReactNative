@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { View, Text, StyleSheet } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { AlertCircle } from "lucide-react-native";
 
 interface ErrorProps {
   message?: string;
@@ -18,7 +18,7 @@ interface ErrorProps {
 function Error({ message = "エラーが発生しました", testID }: ErrorProps) {
   return (
     <View style={styles.container} testID={testID || "error-container"}>
-      <Ionicons name="alert-circle" size={24} color="#ef4444" />
+      <AlertCircle size={24} color="#ef4444" />
       <Text style={styles.text} testID="error-message">
         {message}
       </Text>

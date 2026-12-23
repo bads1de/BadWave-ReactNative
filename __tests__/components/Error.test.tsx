@@ -2,10 +2,6 @@ import React from "react";
 import { render } from "@testing-library/react-native";
 import Error from "@/components/common/Error";
 
-// モックの設定
-jest.mock("@expo/vector-icons", () => ({
-  Ionicons: "Ionicons",
-}));
 
 describe("Error", () => {
   it("エラーメッセージを正しく表示する", () => {

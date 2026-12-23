@@ -66,15 +66,5 @@ describe("OnRepeatPlayerControls", () => {
       fireEvent.press(getByTestId("play-full-button"));
       expect(onPlayFull).toHaveBeenCalledTimes(1);
     });
-
-    it("MaterialCommunityIcons に依存せず描画されること", () => {
-      const vectorIcons = require("@expo/vector-icons");
-      const mciSpy = jest.spyOn(vectorIcons, "MaterialCommunityIcons");
-
-      render(<OnRepeatPlayerControls song={mockSong} />);
-      expect(mciSpy).not.toHaveBeenCalled();
-
-      mciSpy.mockRestore();
-    });
   });
 });

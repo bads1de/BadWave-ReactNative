@@ -57,7 +57,6 @@ jest.mock("@/hooks/stores/useThemeStore", () => ({
     }),
   ),
 }));
-jest.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 jest.mock("lucide-react-native", () => ({
   TrendingUp: "TrendingUp",
   Heart: "Heart",

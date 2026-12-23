@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { TouchableOpacity, StyleSheet, Alert } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Trash2 } from "lucide-react-native";
 import Toast from "react-native-toast-message";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
 import { useAuth } from "@/providers/AuthProvider";
@@ -64,8 +64,7 @@ const DeletePlaylistSongsBtn: React.FC<DeletePlaylistSongsBtnProps> = ({
       disabled={isDisabled}
       testID="delete-playlist-song-button"
     >
-      <Ionicons
-        name="trash-outline"
+      <Trash2
         size={20}
         color={isDisabled ? "gray" : "red"}
       />

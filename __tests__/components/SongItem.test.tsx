@@ -28,9 +28,6 @@ jest.mock("expo-image", () => ({
   Image: "Image",
 }));
 
-jest.mock("@expo/vector-icons", () => ({
-  Ionicons: "Ionicons",
-}));
 
 jest.mock("expo-linear-gradient", () => ({
   LinearGradient: "LinearGradient",

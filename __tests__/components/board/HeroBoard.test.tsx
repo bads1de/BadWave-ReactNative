@@ -80,7 +80,6 @@ jest.mock("react-native-reanimated", () => {
   };
 });
 
-jest.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 jest.mock("@/constants", () => ({
   genreCards: [
     { id: 1, name: "Retro Wave", emoji: "🌆" },

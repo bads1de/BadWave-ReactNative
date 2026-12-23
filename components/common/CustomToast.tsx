@@ -2,7 +2,7 @@ import React, { memo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Toast, { BaseToastProps } from "react-native-toast-message";
 import { LinearGradient } from "expo-linear-gradient";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { AlertCircle, CheckCircle2, Info } from "lucide-react-native";
 import { COLORS, GRADIENTS } from "@/constants/theme";
 
 const ToastConfig = {
@@ -14,7 +14,7 @@ const ToastConfig = {
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
       >
-        <Ionicons name="checkmark-circle" size={24} color={COLORS.text} />
+        <CheckCircle2 size={24} color={COLORS.text} />
         <Text style={styles.text}>{props.text1}</Text>
       </LinearGradient>
     </View>
@@ -28,7 +28,7 @@ const ToastConfig = {
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
       >
-        <Ionicons name="alert-circle" size={24} color={COLORS.text} />
+        <AlertCircle size={24} color={COLORS.text} />
         <Text style={styles.text}>{props.text1}</Text>
       </LinearGradient>
     </View>
@@ -44,7 +44,7 @@ const ToastConfig = {
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
       >
-        <Ionicons name="information-circle" size={24} color={COLORS.text} />
+        <Info size={24} color={COLORS.text} />
         <Text style={styles.text}>{props.text1}</Text>
       </LinearGradient>
     </View>

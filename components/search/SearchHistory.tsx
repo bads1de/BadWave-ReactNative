@@ -6,7 +6,7 @@ import {
   StyleSheet,
   ScrollView,
 } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Clock, X } from "lucide-react-native";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 
 interface SearchHistoryProps {
@@ -98,8 +98,7 @@ function SearchHistoryComponent({
               activeOpacity={0.7}
               style={styles.chipContent}
             >
-              <Ionicons
-                name="time-outline"
+              <Clock
                 size={14}
                 color={colors.subText}
                 style={styles.chipIcon}
@@ -118,7 +117,7 @@ function SearchHistoryComponent({
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               style={styles.removeButton}
             >
-              <Ionicons name="close" size={14} color={colors.subText} />
+              <X size={14} color={colors.subText} />
             </TouchableOpacity>
           </View>
         ))}

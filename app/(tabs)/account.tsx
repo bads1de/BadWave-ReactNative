@@ -11,10 +11,12 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import {
-  Palette,
-  RefreshCw,
+  Download,
   HardDrive,
   LogOut,
+  Palette,
+  RefreshCw,
+  Trash2,
   User,
 } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -219,7 +221,7 @@ export default function AccountScreen() {
         {/* 同期セクション */}
         <SettingSection title="Synchronization" icon={RefreshCw}>
           <SettingItem
-            icon="sync-outline"
+            icon={RefreshCw}
             title="Sync Database"
             description={
               isSyncing
@@ -253,7 +255,7 @@ export default function AccountScreen() {
         {/* ストレージセクション */}
         <SettingSection title="Storage" icon={HardDrive}>
           <SettingItem
-            icon="download-outline"
+            icon={Download}
             title="Downloads"
             description={
               isStorageLoading
@@ -281,7 +283,7 @@ export default function AccountScreen() {
             disabled={downloadedCount === 0}
           />
           <SettingItem
-            icon="trash-outline"
+            icon={Trash2}
             title="Clear Cache"
             description="Clear cached query data"
             isLast
@@ -309,7 +311,7 @@ export default function AccountScreen() {
         {/* ログアウト */}
         <SettingSection title="System" icon={LogOut}>
           <SettingItem
-            icon="log-out-outline"
+            icon={LogOut}
             title="Log Out"
             destructive
             onPress={handleLogout}
@@ -328,7 +330,7 @@ export default function AccountScreen() {
         description={`Are you sure you want to delete all ${downloadedCount} downloaded songs? This action cannot be undone.`}
         confirmLabel="Delete All"
         cancelLabel="Keep Songs"
-        icon="trash"
+        icon={Trash2}
         isDestructive={true}
         onConfirm={async () => {
           setIsDeleteModalVisible(false);

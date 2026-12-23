@@ -12,9 +12,6 @@ jest.mock("expo-blur", () => {
   };
 });
 
-jest.mock("@expo/vector-icons", () => ({
-  Ionicons: "Ionicons",
-}));
 
 describe("BulkDownloadModal", () => {
   const progress = { current: 5, total: 10 };

@@ -7,11 +7,11 @@ import {
   StyleProp,
   ViewStyle,
 } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { ChevronRight, type LucideIcon } from "lucide-react-native";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 
 interface SettingItemProps {
-  icon?: keyof typeof Ionicons.glyphMap;
+  icon?: LucideIcon;
   title: string;
   description?: string;
   onPress?: () => void;
@@ -23,7 +23,7 @@ interface SettingItemProps {
 }
 
 export const SettingItem = ({
-  icon,
+  icon: Icon,
   title,
   description,
   onPress,
@@ -37,7 +37,7 @@ export const SettingItem = ({
 
   const Content = (
     <View style={[styles.container, style, disabled && styles.disabled]}>
-      {icon && (
+      {Icon && (
         <View
           style={[
             styles.iconContainer,
@@ -48,8 +48,7 @@ export const SettingItem = ({
             },
           ]}
         >
-          <Ionicons
-            name={icon}
+          <Icon
             size={20}
             color={destructive ? "#EF4444" : "#FFFFFF"}
           />
@@ -70,8 +69,7 @@ export const SettingItem = ({
       {rightElement
         ? rightElement
         : onPress && (
-            <Ionicons
-              name="chevron-forward"
+            <ChevronRight
               size={18}
               color={colors.subText}
               style={{ opacity: 0.5 }}

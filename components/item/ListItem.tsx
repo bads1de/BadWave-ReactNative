@@ -1,7 +1,7 @@
 import React, { memo, useCallback } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Image } from "expo-image";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { CheckCircle2, Heart, Play } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import Song from "@/types";
 import ItemOptionsMenu, {
@@ -118,13 +118,13 @@ function ListItem({
           {showStats && (
             <View style={styles.statsContainer}>
               <View style={styles.statsItem}>
-                <Ionicons name="play" size={14} color={colors.primary} />
+                <Play size={14} color={colors.primary} fill={colors.primary} />
                 <Text style={[styles.statsText, { color: colors.text }]}>
                   {Number(song.count).toLocaleString()}
                 </Text>
               </View>
               <View style={styles.statsItem}>
-                <Ionicons name="heart" size={14} color={colors.text} />
+                <Heart size={14} color={colors.text} fill={colors.text} />
                 <Text style={[styles.statsText, { color: colors.text }]}>
                   {Number(song.like_count).toLocaleString()}
                 </Text>
@@ -132,11 +132,7 @@ function ListItem({
               {/* ダウンロード済みのみ表示 */}
               {song.local_song_path && (
                 <View style={styles.statsItem}>
-                  <Ionicons
-                    name="cloud-done"
-                    size={14}
-                    color={colors.primary}
-                  />
+                  <CheckCircle2 size={14} color={colors.primary} />
                 </View>
               )}
             </View>

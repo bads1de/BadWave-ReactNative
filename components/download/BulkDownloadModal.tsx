@@ -7,7 +7,12 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import {
+  AlertCircle,
+  CheckCircle2,
+  CloudDownload,
+  Trash2,
+} from "lucide-react-native";
 import type { BulkDownloadProgress } from "@/hooks/downloads/useBulkDownload";
 
 interface BulkDownloadModalProps {
@@ -42,11 +47,13 @@ export function BulkDownloadModal({
     return mode === "download" ? "ダウンロード中..." : "削除中...";
   };
 
-  const getIcon = () => {
-    if (hasError) return "alert-circle";
-    if (isComplete) return "checkmark-circle";
-    return mode === "download" ? "cloud-download" : "trash";
-  };
+  const StatusIcon = hasError
+    ? AlertCircle
+    : isComplete
+      ? CheckCircle2
+      : mode === "download"
+        ? CloudDownload
+        : Trash2;
 
   const getIconColor = () => {
     if (hasError) return "#ef4444";
@@ -66,7 +73,7 @@ export function BulkDownloadModal({
             {isDownloading ? (
               <ActivityIndicator size="large" color="#a78bfa" />
             ) : (
-              <Ionicons name={getIcon()} size={48} color={getIconColor()} />
+              <StatusIcon size={48} color={getIconColor()} />
             )}
           </View>
 

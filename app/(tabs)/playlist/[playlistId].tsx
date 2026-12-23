@@ -10,7 +10,7 @@ import { FlashList } from "@shopify/flash-list";
 import { Image } from "expo-image";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Globe, Lock, Music, Play, User } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
 import Toast from "react-native-toast-message";
@@ -101,7 +101,7 @@ function PlaylistDetailHeader({
                   },
                 ]}
               >
-                <Ionicons name="globe-outline" size={12} color={colors.text} />
+                <Globe size={12} color={colors.text} />
                 <Text style={[styles.privacyText, { color: colors.text }]}>
                   Public
                 </Text>
@@ -116,11 +116,7 @@ function PlaylistDetailHeader({
                   },
                 ]}
               >
-                <Ionicons
-                  name="lock-closed-outline"
-                  size={12}
-                  color={colors.subText}
-                />
+                <Lock size={12} color={colors.subText} />
                 <Text style={[styles.privacyText, { color: colors.subText }]}>
                   Private
                 </Text>
@@ -130,11 +126,7 @@ function PlaylistDetailHeader({
 
           <View style={styles.metaContainer}>
             <View style={styles.metaItem}>
-              <Ionicons
-                name="musical-notes-outline"
-                size={14}
-                color={colors.primary}
-              />
+              <Music size={14} color={colors.primary} />
               <Text style={[styles.metaText, { color: colors.subText }]}>
                 {songs.length} tracks
               </Text>
@@ -143,11 +135,7 @@ function PlaylistDetailHeader({
               style={[styles.metaDot, { backgroundColor: colors.border }]}
             />
             <View style={styles.metaItem}>
-              <Ionicons
-                name="person-outline"
-                size={14}
-                color={colors.primary}
-              />
+              <User size={14} color={colors.primary} />
               <Text style={[styles.metaText, { color: colors.subText }]}>
                 {isOwner ? "Your collection" : "Curated Playlist"}
               </Text>
@@ -166,7 +154,7 @@ function PlaylistDetailHeader({
               onPress={onPlayAll}
               activeOpacity={0.8}
             >
-              <Ionicons name="play" size={18} color={colors.text} />
+              <Play size={18} color={colors.text} fill={colors.text} />
               <Text style={[styles.playAllText, { color: colors.text }]}>
                 PLAY
               </Text>
@@ -193,7 +181,7 @@ interface PlaylistDetailEmptyProps {
 function PlaylistDetailEmpty({ colors }: PlaylistDetailEmptyProps) {
   return (
     <View style={styles.emptyContainer}>
-      <Ionicons name="musical-notes-outline" size={64} color={colors.border} />
+      <Music size={64} color={colors.border} />
       <Text style={[styles.emptyText, { color: colors.text }]}>
         Empty Playlist
       </Text>

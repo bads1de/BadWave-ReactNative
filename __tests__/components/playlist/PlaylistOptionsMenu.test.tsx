@@ -19,6 +19,9 @@ jest.mock("lucide-react-native", () => {
   const { View } = require("react-native");
   const MockIcon = (props: any) => React.createElement(View, props);
   return {
+    AlertCircle: MockIcon,
+    CheckCircle2: MockIcon,
+    CloudDownload: MockIcon,
     Settings2: MockIcon,
     Edit3: MockIcon,
     Globe: MockIcon,

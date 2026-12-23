@@ -6,8 +6,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import Ionicons from "@expo/vector-icons/Ionicons";
-import type { ComponentProps } from "react";
+import { CloudOff, RefreshCw } from "lucide-react-native";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
 import { ANIMATION_DURATION } from "@/constants";
 import { useSync } from "@/providers/SyncProvider";
@@ -44,15 +43,13 @@ export function NetworkStatusBar() {
 
   const backgroundColor = !isOnline ? "#EF4444" : "#3B82F6";
   const message = !isOnline ? "オフラインです" : "同期中...";
-  const icon: ComponentProps<typeof Ionicons>["name"] = !isOnline
-    ? "cloud-offline-outline"
-    : "sync-outline";
+  const StatusIcon = !isOnline ? CloudOff : RefreshCw;
 
   return (
     <Animated.View
       style={[styles.container, { backgroundColor }, animatedStyle]}
     >
-      <Ionicons name={icon} size={16} color="#fff" />
+      <StatusIcon size={16} color="#fff" />
       <Text style={styles.text}>{message}</Text>
       {isSyncing && <View style={styles.loadingDot} />}
     </Animated.View>

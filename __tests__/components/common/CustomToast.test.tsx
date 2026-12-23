@@ -16,9 +16,6 @@ jest.mock("expo-linear-gradient", () => ({
   LinearGradient: "LinearGradient",
 }));
 
-jest.mock("@expo/vector-icons", () => ({
-  Ionicons: "Ionicons",
-}));
 
 jest.mock("@/constants/theme", () => ({
   COLORS: {

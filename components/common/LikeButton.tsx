@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { TouchableOpacity, Alert } from "react-native";
 import { useAuth } from "@/providers/AuthProvider";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { Heart } from "lucide-react-native";
 import Toast from "react-native-toast-message";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
 import { useLikeStatus } from "@/hooks/data/useLikeStatus";
@@ -78,10 +78,10 @@ function LikeButton({ songId, size = 24, testID }: LikeButtonProps) {
       disabled={isDisabled}
       testID={testID}
     >
-      <Ionicons
-        name={isLiked ? "heart" : "heart-outline"}
+      <Heart
         size={size}
         color={isLiked ? "#FF69B4" : "white"}
+        fill={isLiked ? "#FF69B4" : "none"}
         style={{ opacity: isDisabled ? 0.4 : 1 }}
       />
     </TouchableOpacity>

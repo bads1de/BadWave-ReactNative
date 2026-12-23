@@ -131,9 +131,6 @@ jest.mock("@/hooks/stores/useAuthStore", () => ({
     user: { id: "test-user" },
   }),
 }));
-jest.mock("@expo/vector-icons", () => ({
-  Ionicons: "Ionicons",
-}));
 jest.mock("@/components/item/SongItem", () => {
   const React = require("react");
   const { View, Text, TouchableOpacity } = require("react-native");

@@ -4,9 +4,6 @@ import { DownloadButton } from "@/components/download/DownloadButton";
 import { OfflineStorageService } from "@/services/OfflineStorageService";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@expo/vector-icons", () => ({
-  Ionicons: "Ionicons",
-}));
 
 // モックの設定
 jest.mock("@/services/OfflineStorageService", () => {

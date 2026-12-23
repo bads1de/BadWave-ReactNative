@@ -18,9 +18,6 @@ jest.mock("@/components/item/ItemOptionsMenu", () => ({
   default: (props: any) => mockItemOptionsMenu(props),
   ItemOptionsButton: (props: any) => mockItemOptionsButton(props),
 }));
-jest.mock("@expo/vector-icons", () => ({
-  Ionicons: "Ionicons",
-}));
 jest.mock("expo-image", () => ({
   Image: "Image",
 }));

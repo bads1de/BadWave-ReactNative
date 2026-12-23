@@ -19,9 +19,6 @@ jest.mock("@/hooks/data/useUser", () => ({
   useUser: jest.fn(),
 }));
 
-jest.mock("@expo/vector-icons", () => ({
-  Ionicons: "Ionicons",
-}));
 
 jest.mock("expo-image", () => {
   const React = require("react");

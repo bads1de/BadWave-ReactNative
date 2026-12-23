@@ -57,7 +57,6 @@ jest.mock("@/hooks/data/useGetLocalSongById", () => ({
     error: null,
   })),
 }));
-jest.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 jest.mock("expo-image", () => {
   const React = require("react");
   const { View } = require("react-native");

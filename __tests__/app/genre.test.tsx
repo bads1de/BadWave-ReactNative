@@ -52,7 +52,6 @@ jest.mock("@/hooks/audio/useAudioPlayer", () => ({
 jest.mock("@/hooks/stores/useHeaderStore", () => ({
   useHeaderStore: jest.fn(),
 }));
-jest.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 jest.mock("expo-router", () => ({
   useRouter: jest.fn(),
   useFocusEffect: jest.fn((fn) => fn()),

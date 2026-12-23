@@ -1,13 +1,10 @@
 import React from "react";
 import { render, fireEvent } from "@testing-library/react-native";
 import { ConfirmModal } from "@/components/common/ConfirmModal";
+import { Trash2 } from "lucide-react-native";
 
 jest.mock("expo-linear-gradient", () => ({
   LinearGradient: ({ children, ...props }: any) => children,
-}));
-
-jest.mock("@expo/vector-icons", () => ({
-  Ionicons: ({ name, size, color }: any) => null,
 }));
 
 describe("ConfirmModal", () => {
@@ -68,7 +65,7 @@ describe("ConfirmModal", () => {
 
   it("should render with custom icon", () => {
     const { getByText } = render(
-      <ConfirmModal {...defaultProps} icon="trash" />
+      <ConfirmModal {...defaultProps} icon={Trash2} />
     );
 
     expect(getByText("Test Title")).toBeTruthy();

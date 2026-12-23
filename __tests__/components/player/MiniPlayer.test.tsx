@@ -5,16 +5,6 @@ import MiniPlayer from "@/components/player/MiniPlayer";
 import { Play, Pause } from "lucide-react-native";
 import TrackPlayer from "@rntp/player";
 
-// @expo/vector-iconsのモック
-jest.mock("@expo/vector-icons", () => {
-  const React = require("react");
-  const { View } = require("react-native");
-  const MockIcon = (props: any) => React.createElement(View, props);
-  return {
-    Ionicons: MockIcon,
-    Feather: MockIcon,
-  };
-});
 
 // lucide-react-nativeのモック
 jest.mock("lucide-react-native", () => {

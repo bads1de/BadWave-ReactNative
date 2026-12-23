@@ -5,9 +5,6 @@ import DeletePlaylistSongsBtn from "@/components/playlist/DeletePlaylistSongsBtn
 import { useMutatePlaylistSong } from "@/hooks/mutations/useMutatePlaylistSong";
 import { useAuth } from "@/providers/AuthProvider";
 
-jest.mock("@expo/vector-icons", () => ({
-  Ionicons: "Ionicons",
-}));
 
 jest.mock("react-native-toast-message", () => ({
   __esModule: true,

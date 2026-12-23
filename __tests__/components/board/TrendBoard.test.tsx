@@ -8,7 +8,6 @@ jest.mock("react-native-reanimated", () => {
   return Reanimated;
 });
 jest.mock("expo-image", () => ({ ImageBackground: "ImageBackground" }));
-jest.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 jest.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
 jest.mock("expo-blur", () => ({ BlurView: "BlurView" }));
 jest.mock("@/components/common/CustomButton", () => {

@@ -8,7 +8,7 @@ import {
   Animated,
   Dimensions,
 } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { AlertCircle, type LucideIcon } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { ANIMATION_DURATION } from "@/constants";
 
@@ -20,7 +20,7 @@ interface ConfirmModalProps {
   cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
-  icon?: keyof typeof Ionicons.glyphMap;
+  icon?: LucideIcon;
   isDestructive?: boolean;
 }
 
@@ -34,7 +34,7 @@ export function ConfirmModal({
   cancelLabel = "Cancel",
   onConfirm,
   onCancel,
-  icon = "alert-circle",
+  icon: Icon = AlertCircle,
   isDestructive = true,
 }: ConfirmModalProps) {
   const [fadeAnim] = React.useState(new Animated.Value(0));
@@ -106,7 +106,7 @@ export function ConfirmModal({
                 }
                 style={styles.iconGradient}
               >
-                <Ionicons name={icon} size={40} color="#fff" />
+                <Icon size={40} color="#fff" />
               </LinearGradient>
             </View>
 
