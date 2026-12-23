@@ -1,8 +1,12 @@
-import { useState, useEffect, useCallback, useRef, MutableRefObject } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { QueryClient, useQueryClient } from "@tanstack/react-query";
 import { getOfflineStorageService } from "@/hooks/audio/TrackPlayer/utils";
+import { useDownloadedSongs } from "@/hooks/downloads/useDownloadedSongs";
 import { CACHED_QUERIES } from "@/constants";
 import Song from "@/types";
+
+/** 一括ダウンロードの同時並列数（空き容量チェック競合や帯域圧迫を防ぐため 2〜3 件上限） */
+export const BULK_DOWNLOAD_CONCURRENCY = 3;
 
 export type BulkDownloadStatus = "none" | "partial" | "all";
 
@@ -34,235 +38,222 @@ export interface UseBulkDownloadResult {
   refresh: () => Promise<void>;
 }
 
-interface CheckDownloadStatusParams {
-  songs: Song[];
-  isCheckingRef: MutableRefObject<boolean>;
-  isMountedRef: MutableRefObject<boolean>;
-  setStatus: (status: BulkDownloadStatus) => void;
-  setDownloadedCount: (count: number) => void;
+interface BulkExecutionRefs {
+  isRunningRef: React.MutableRefObject<boolean>;
+  isMountedRef: React.MutableRefObject<boolean>;
+  runIdRef: React.MutableRefObject<number>;
+  abortControllerRef: React.MutableRefObject<AbortController | null>;
 }
 
-interface BulkExecutionParams {
+interface BulkDownloadParams extends BulkExecutionRefs {
   songs: Song[];
-  isDownloading: boolean;
-  isRunningRef: MutableRefObject<boolean>;
-  cancelledRef: MutableRefObject<boolean>;
-  isMountedRef: MutableRefObject<boolean>;
+  downloadedIdSet: Set<string>;
   queryClient: QueryClient;
   setIsDownloading: (value: boolean) => void;
   setError: (error: string | null) => void;
   setProgress: (progress: BulkDownloadProgress) => void;
-  checkDownloadStatus: () => Promise<void>;
+}
+
+interface BulkDeleteParams extends BulkExecutionRefs {
+  songs: Song[];
+  queryClient: QueryClient;
+  setIsDownloading: (value: boolean) => void;
+  setError: (error: string | null) => void;
+  setProgress: (progress: BulkDownloadProgress) => void;
+}
+
+function invalidateDownloadCaches(queryClient: QueryClient): void {
+  queryClient.invalidateQueries({
+    queryKey: [CACHED_QUERIES.downloadedSongs],
+  });
+  queryClient.invalidateQueries({
+    queryKey: [CACHED_QUERIES.storageSize],
+  });
+  queryClient.invalidateQueries({
+    queryKey: [CACHED_QUERIES.downloadStatus],
+  });
 }
 
 /**
- * 各曲のダウンロード状態を確認して状態セッターを更新する（React Compiler 最適化のためフック外へ分離）
- */
-async function executeCheckDownloadStatus({
-  songs,
-  isCheckingRef,
-  isMountedRef,
-  setStatus,
-  setDownloadedCount,
-}: CheckDownloadStatusParams): Promise<void> {
-  if (isCheckingRef.current) return;
-  isCheckingRef.current = true;
-
-  try {
-    if (songs.length === 0) {
-      if (isMountedRef.current) {
-        setStatus("none");
-        setDownloadedCount(0);
-      }
-      return;
-    }
-
-    const offlineService = getOfflineStorageService();
-    const pathMap = await offlineService.getSongPathsBatch(
-      songs.map((song) => song.id),
-    );
-    if (!isMountedRef.current) return;
-
-    let count = 0;
-    for (const song of songs) {
-      if (pathMap.get(song.id)?.localPath) {
-        count++;
-      }
-    }
-
-    setDownloadedCount(count);
-
-    if (count === 0) {
-      setStatus("none");
-    } else if (count === songs.length) {
-      setStatus("all");
-    } else {
-      setStatus("partial");
-    }
-  } catch (err) {
-    console.error("Failed to check download status:", err);
-  } finally {
-    isCheckingRef.current = false;
-  }
-}
-
-/**
- * 未ダウンロード曲を一括ダウンロードする（React Compiler 最適化のためフック外へ分離）
+ * 未ダウンロード曲を並列ワーカープール（最大 3 並列）で一括ダウンロードする
  */
 async function executeBulkDownload({
   songs,
-  isDownloading,
+  downloadedIdSet,
   isRunningRef,
-  cancelledRef,
   isMountedRef,
+  runIdRef,
+  abortControllerRef,
   queryClient,
   setIsDownloading,
   setError,
   setProgress,
-  checkDownloadStatus,
-}: BulkExecutionParams): Promise<void> {
-  if (isRunningRef.current || isDownloading) return;
+}: BulkDownloadParams): Promise<void> {
+  if (isRunningRef.current) return;
   isRunningRef.current = true;
+
+  const currentRunId = ++runIdRef.current;
+  const controller = new AbortController();
+  abortControllerRef.current = controller;
 
   setIsDownloading(true);
   setError(null);
-  cancelledRef.current = false;
 
   try {
     const offlineService = getOfflineStorageService();
-    const pathMap = await offlineService.getSongPathsBatch(
-      songs.map((song) => song.id),
-    );
-    if (cancelledRef.current || !isMountedRef.current) return;
-
     const songsToDownload = songs.filter(
-      (song) => !pathMap.get(song.id)?.localPath,
+      (song) => !downloadedIdSet.has(song.id),
     );
+
+    if (controller.signal.aborted || !isMountedRef.current) return;
 
     setProgress({ current: 0, total: songsToDownload.length });
 
-    let _successCount = 0;
+    let completedCount = 0;
     let failCount = 0;
+    let nextIndex = 0;
 
-    for (let i = 0; i < songsToDownload.length; i++) {
-      if (cancelledRef.current || !isMountedRef.current) {
-        break;
+    const worker = async () => {
+      while (nextIndex < songsToDownload.length) {
+        if (
+          controller.signal.aborted ||
+          !isMountedRef.current ||
+          runIdRef.current !== currentRunId
+        ) {
+          break;
+        }
+
+        const song = songsToDownload[nextIndex++];
+        const result = await offlineService.downloadSong(song, {
+          signal: controller.signal,
+        });
+
+        if (
+          controller.signal.aborted ||
+          !isMountedRef.current ||
+          runIdRef.current !== currentRunId
+        ) {
+          break;
+        }
+
+        if (!result.success && !result.cancelled) {
+          failCount++;
+        }
+
+        completedCount++;
+        setProgress({
+          current: completedCount,
+          total: songsToDownload.length,
+        });
       }
+    };
 
-      const song = songsToDownload[i];
-      const result = await offlineService.downloadSong(song);
+    const workerCount = Math.min(
+      BULK_DOWNLOAD_CONCURRENCY,
+      songsToDownload.length,
+    );
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
 
-      if (result.success) {
-        _successCount++;
-      } else {
-        failCount++;
-      }
-
-      if (isMountedRef.current) {
-        setProgress({ current: i + 1, total: songsToDownload.length });
-      }
-    }
-
-    if (isMountedRef.current && failCount > 0 && !cancelledRef.current) {
+    if (
+      isMountedRef.current &&
+      runIdRef.current === currentRunId &&
+      failCount > 0 &&
+      !controller.signal.aborted
+    ) {
       setError("一部の曲のダウンロードに失敗しました");
     }
 
-    // キャッシュを無効化
-    queryClient.invalidateQueries({
-      queryKey: [CACHED_QUERIES.downloadedSongs],
-    });
-    // ストレージサイズも更新
-    queryClient.invalidateQueries({
-      queryKey: [CACHED_QUERIES.storageSize],
-    });
-
-    // ダウンロード状態を再チェック
-    await checkDownloadStatus();
+    invalidateDownloadCaches(queryClient);
   } finally {
-    isRunningRef.current = false;
-    if (isMountedRef.current) {
-      setIsDownloading(false);
+    if (runIdRef.current === currentRunId) {
+      isRunningRef.current = false;
+      abortControllerRef.current = null;
+      if (isMountedRef.current) {
+        setIsDownloading(false);
+      }
     }
   }
 }
 
 /**
- * ダウンロード済み曲を一括削除する（React Compiler 最適化のためフック外へ分離）
+ * ダウンロード済み曲をバッチ削除（getSongPathsBatch + 並列ファイル削除 + clearLocalPaths）する
  */
 async function executeBulkDelete({
   songs,
-  isDownloading,
   isRunningRef,
-  cancelledRef,
   isMountedRef,
+  runIdRef,
+  abortControllerRef,
   queryClient,
   setIsDownloading,
   setError,
   setProgress,
-  checkDownloadStatus,
-}: BulkExecutionParams): Promise<void> {
-  if (isRunningRef.current || isDownloading) return;
+}: BulkDeleteParams): Promise<void> {
+  if (isRunningRef.current) return;
   isRunningRef.current = true;
+
+  const currentRunId = ++runIdRef.current;
+  const controller = new AbortController();
+  abortControllerRef.current = controller;
 
   setIsDownloading(true);
   setError(null);
-  cancelledRef.current = false;
 
   try {
     const offlineService = getOfflineStorageService();
     setProgress({ current: 0, total: songs.length });
 
-    let failCount = 0;
+    const result = await offlineService.deleteSongsBatch(
+      songs.map((song) => song.id),
+      {
+        signal: controller.signal,
+        onProgress: (current, total) => {
+          if (
+            isMountedRef.current &&
+            runIdRef.current === currentRunId &&
+            !controller.signal.aborted
+          ) {
+            setProgress({ current, total });
+          }
+        },
+      },
+    );
 
-    for (let i = 0; i < songs.length; i++) {
-      if (cancelledRef.current || !isMountedRef.current) {
-        break;
-      }
-
-      const song = songs[i];
-      const result = await offlineService.deleteSong(song.id);
-
-      if (!result.success) {
-        failCount++;
-      }
-
-      if (isMountedRef.current) {
-        setProgress({ current: i + 1, total: songs.length });
-      }
-    }
-
-    if (isMountedRef.current && failCount > 0 && !cancelledRef.current) {
+    if (
+      isMountedRef.current &&
+      runIdRef.current === currentRunId &&
+      result.failedCount > 0 &&
+      !controller.signal.aborted
+    ) {
       setError("一部の曲の削除に失敗しました");
     }
 
-    // キャッシュを無効化
-    queryClient.invalidateQueries({
-      queryKey: [CACHED_QUERIES.downloadedSongs],
-    });
-    // ストレージサイズも更新
-    queryClient.invalidateQueries({
-      queryKey: [CACHED_QUERIES.storageSize],
-    });
-
-    // ダウンロード状態を再チェック
-    await checkDownloadStatus();
+    invalidateDownloadCaches(queryClient);
   } finally {
-    isRunningRef.current = false;
-    if (isMountedRef.current) {
-      setIsDownloading(false);
+    if (runIdRef.current === currentRunId) {
+      isRunningRef.current = false;
+      abortControllerRef.current = null;
+      if (isMountedRef.current) {
+        setIsDownloading(false);
+      }
     }
   }
 }
 
 /**
  * 一括ダウンロード/削除機能を提供するフック
+ *
+ * ダウンロード済み状態の判定は `useDownloadedSongs` の TanStack Query キャッシュから
+ * O(1) の Set 派生で統合し、常駐マウント時の個別 DB クエリおよび他画面との状態分断を解消する。
+ *
  * @param songs 対象の曲リスト
  * @returns 一括ダウンロード操作用の状態と関数
  */
 export function useBulkDownload(songs: Song[]): UseBulkDownloadResult {
   const queryClient = useQueryClient();
-  const [status, setStatus] = useState<BulkDownloadStatus>("none");
-  const [downloadedCount, setDownloadedCount] = useState(0);
+  const { songs: downloadedSongs, refresh: refreshDownloadedSongs } =
+    useDownloadedSongs();
+
   const [isDownloading, setIsDownloading] = useState(false);
   const [progress, setProgress] = useState<BulkDownloadProgress>({
     current: 0,
@@ -270,90 +261,115 @@ export function useBulkDownload(songs: Song[]): UseBulkDownloadResult {
   });
   const [error, setError] = useState<string | null>(null);
 
-  // キャンセル・二重実行防止・アンマウント管理用のフラグ
-  const cancelledRef = useRef(false);
-  const isCheckingRef = useRef(false);
+  // キャンセル・二重実行防止・世代管理・アンマウント管理用の Ref
   const isRunningRef = useRef(false);
   const isMountedRef = useRef(true);
+  const runIdRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      cancelledRef.current = true;
+      runIdRef.current += 1;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      isRunningRef.current = false;
     };
   }, []);
 
-  const totalCount = songs.length;
-
-  /**
-   * 各曲のダウンロード状態をチェックして status を更新
-   */
-  const checkDownloadStatus = useCallback(async () => {
-    await executeCheckDownloadStatus({
-      songs,
-      isCheckingRef,
-      isMountedRef,
-      setStatus,
-      setDownloadedCount,
-    });
+  const uniqueSongs = useMemo(() => {
+    const seen = new Set<string>();
+    const result: Song[] = [];
+    for (const song of songs) {
+      if (!seen.has(song.id)) {
+        seen.add(song.id);
+        result.push(song);
+      }
+    }
+    return result;
   }, [songs]);
 
-  // 初回とsongs変更時にステータスをチェック
-  useEffect(() => {
-    checkDownloadStatus();
-  }, [checkDownloadStatus]);
+  const downloadedIdSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const song of downloadedSongs) {
+      set.add(song.id);
+    }
+    return set;
+  }, [downloadedSongs]);
+
+  const totalCount = uniqueSongs.length;
+
+  const downloadedCount = useMemo(() => {
+    let count = 0;
+    for (const song of uniqueSongs) {
+      if (downloadedIdSet.has(song.id)) {
+        count++;
+      }
+    }
+    return count;
+  }, [uniqueSongs, downloadedIdSet]);
+
+  const status: BulkDownloadStatus =
+    totalCount === 0 || downloadedCount === 0
+      ? "none"
+      : downloadedCount === totalCount
+        ? "all"
+        : "partial";
 
   /**
-   * 未ダウンロード曲をダウンロード
+   * 未ダウンロード曲を並列ダウンロード
    */
   const startDownload = useCallback(async () => {
     await executeBulkDownload({
-      songs,
-      isDownloading,
+      songs: uniqueSongs,
+      downloadedIdSet,
       isRunningRef,
-      cancelledRef,
       isMountedRef,
+      runIdRef,
+      abortControllerRef,
       queryClient,
       setIsDownloading,
       setError,
       setProgress,
-      checkDownloadStatus,
     });
-  }, [songs, isDownloading, queryClient, checkDownloadStatus]);
+  }, [uniqueSongs, downloadedIdSet, queryClient]);
 
   /**
-   * ダウンロード済み曲を全て削除
+   * ダウンロード済み曲を一括削除
    */
   const startDelete = useCallback(async () => {
     await executeBulkDelete({
-      songs,
-      isDownloading,
+      songs: uniqueSongs,
       isRunningRef,
-      cancelledRef,
       isMountedRef,
+      runIdRef,
+      abortControllerRef,
       queryClient,
       setIsDownloading,
       setError,
       setProgress,
-      checkDownloadStatus,
     });
-  }, [songs, isDownloading, queryClient, checkDownloadStatus]);
+  }, [uniqueSongs, queryClient]);
 
   /**
-   * ダウンロード/削除をキャンセル
+   * ダウンロード/削除を即座に実中断し、直後の再開始を受け付けられる状態へ戻す
    */
   const cancel = useCallback(() => {
-    cancelledRef.current = true;
+    runIdRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    isRunningRef.current = false;
     setIsDownloading(false);
-  }, []);
+    invalidateDownloadCaches(queryClient);
+  }, [queryClient]);
 
   /**
-   * 状態を再チェック
+   * 状態を再チェック（useDownloadedSongs キャッシュを再取得）
    */
   const refresh = useCallback(async () => {
-    await checkDownloadStatus();
-  }, [checkDownloadStatus]);
+    await refreshDownloadedSongs();
+  }, [refreshDownloadedSongs]);
 
   return {
     status,
@@ -368,4 +384,3 @@ export function useBulkDownload(songs: Song[]): UseBulkDownloadResult {
     refresh,
   };
 }
-

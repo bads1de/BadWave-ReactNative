@@ -13,6 +13,7 @@ import {
   PlayContextType,
   safeAsyncOperation,
 } from "@/hooks/audio/TrackPlayer";
+import { ensurePlayerSetup } from "@/services/PlayerService";
 
 interface PlaybackActionsParams {
   songs: Song[];
@@ -46,13 +47,14 @@ function usePlaybackActions({
       overrideContextType?: PlayContextType,
     ) => {
       const currentSong = useAudioStore.getState().currentSong;
-      const isPlaying = TrackPlayer.isPlaying();
       if (!song && !currentSong) return;
 
       const activeContextType = overrideContextType ?? contextType ?? "home";
       const activeContextId = overrideContextId ?? contextId;
 
       return safeAsyncOperation(async () => {
+        await ensurePlayerSetup();
+        const isPlaying = TrackPlayer.isPlaying();
         const songId = song?.id;
         const currentSongId = currentSong?.id;
         const isSameSong = songId === currentSongId;
@@ -96,6 +98,7 @@ function usePlaybackActions({
 
   const seekTo = useCallback(async (millis: number) => {
     return safeAsyncOperation(async () => {
+      await ensurePlayerSetup();
       // v5 の seekTo は秒指定。ラッパーはミリ秒で受け取るため 1000 で除算
       const seconds = millis / 1000;
       TrackPlayer.seekTo(seconds);
@@ -106,6 +109,7 @@ function usePlaybackActions({
 
   const playNextSong = useCallback(async () => {
     return safeAsyncOperation(async () => {
+      await ensurePlayerSetup();
       TrackPlayer.skipToNext();
       TrackPlayer.play();
       return true;
@@ -114,6 +118,7 @@ function usePlaybackActions({
 
   const playPrevSong = useCallback(async () => {
     return safeAsyncOperation(async () => {
+      await ensurePlayerSetup();
       TrackPlayer.skipToPrevious();
       TrackPlayer.play();
       return true;
@@ -123,6 +128,7 @@ function usePlaybackActions({
   const setRepeat = useCallback(
     async (mode: RepeatMode) => {
       return safeAsyncOperation(async () => {
+        await ensurePlayerSetup();
         TrackPlayer.setRepeatMode(mode);
         setStoreRepeatMode(mode);
         return true;

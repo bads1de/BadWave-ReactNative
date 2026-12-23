@@ -12,12 +12,14 @@ import React, {
   useMemo,
   ReactNode,
 } from "react";
+import { AppState } from "react-native";
 import { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { useQueryClient } from "@tanstack/react-query";
 import { CACHED_QUERIES, SYNC_STORAGE_KEY } from "@/constants";
 import { storage } from "@/lib/storage/mmkv-storage";
 import { clearUserLocalData } from "@/actions/auth/clearUserLocalData";
+import { subscribeAppStateChange } from "@/hooks/common/useAppState";
 
 const USER_QUERY_KEYS = [
   CACHED_QUERIES.playlists,
@@ -62,11 +64,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let isMounted = true;
+    let lastUserId: string | null = null;
 
     supabase.auth
       .getSession()
       .then(({ data: { session: currentSession } }) => {
         if (!isMounted) return;
+        if (currentSession?.user?.id) {
+          lastUserId = currentSession.user.id;
+        }
         setSession((prev) =>
           isSameSession(prev, currentSession) ? prev : currentSession,
         );
@@ -78,12 +84,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, newSession) => {
+      const nextUserId = newSession?.user?.id ?? null;
+      const isAccountSwitch =
+        lastUserId !== null && nextUserId !== null && lastUserId !== nextUserId;
+      const shouldClearUserData = event === "SIGNED_OUT" || isAccountSwitch;
+
       setSession((prev) =>
         isSameSession(prev, newSession) ? prev : newSession,
       );
 
+      // サインアウト時および SIGNED_OUT を挟まないアカウント切替時には
+      // 前ユーザー固有のローカルDB・同期クールダウン・React Queryキャッシュを削除する
+      if (shouldClearUserData) {
+        storage.delete(SYNC_STORAGE_KEY);
+        void clearUserLocalData().catch((cleanupError) => {
+          console.warn(
+            `Failed to clear local user data on ${event}:`,
+            cleanupError,
+          );
+        });
+        for (const key of USER_QUERY_KEYS) {
+          queryClient.removeQueries({ queryKey: [key] });
+        }
+      }
+
+      lastUserId = nextUserId;
+
       // INITIAL_SESSION は起動時の二重フェッチを防ぐため無効化をスキップし、
-      // SIGNED_OUT は後段の removeQueries で削除するため除外する
+      // SIGNED_OUT は上記の removeQueries で削除するため除外する
       if (event !== "INITIAL_SESSION" && event !== "SIGNED_OUT") {
         queryClient.invalidateQueries({ queryKey: [CACHED_QUERIES.user] });
       }
@@ -94,26 +122,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           queryKey: [CACHED_QUERIES.getRecommendations],
         });
       }
-
-      // サインアウト時にはユーザー固有のローカルDBとReact Queryキャッシュを削除
-      if (event === "SIGNED_OUT") {
-        storage.delete(SYNC_STORAGE_KEY);
-        void clearUserLocalData().catch((cleanupError) => {
-          console.warn(
-            "Failed to clear local user data on SIGNED_OUT:",
-            cleanupError,
-          );
-        });
-        for (const key of USER_QUERY_KEYS) {
-          queryClient.removeQueries({ queryKey: [key] });
-        }
-      }
     });
     return () => {
       isMounted = false;
       subscription.unsubscribe();
     };
   }, [queryClient]);
+
+  // フォアグラウンド時のみ Supabase のトークン自動リフレッシュタイマーを稼働させる（T3-2）
+  useEffect(() => {
+    const initialState = AppState.currentState;
+    // iOS 起動直後は "unknown" になり得るため、明示的な非アクティブ状態のみ停止する
+    if (initialState === "background" || initialState === "inactive") {
+      supabase.auth.stopAutoRefresh?.();
+    } else {
+      supabase.auth.startAutoRefresh?.();
+    }
+
+    const unsubscribeAppState = subscribeAppStateChange((nextState) => {
+      if (nextState === "active") {
+        supabase.auth.startAutoRefresh?.();
+      } else {
+        supabase.auth.stopAutoRefresh?.();
+      }
+    });
+
+    return () => {
+      unsubscribeAppState();
+      supabase.auth.stopAutoRefresh?.();
+    };
+  }, []);
 
   const value = useMemo(() => ({ session, setSession }), [session, setSession]);
 

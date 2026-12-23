@@ -1,4 +1,4 @@
-import React, { useState, useEffect, memo } from "react";
+import React, { useEffect, useMemo, memo } from "react";
 import { Text, View, StyleSheet } from "react-native";
 import { Image } from "expo-image";
 import TrackPlayer, {
@@ -9,104 +9,109 @@ import TrackPlayer, {
 import { SkipForward, Shuffle } from "lucide-react-native";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
 import { FONTS } from "@/constants/theme";
-
 import MarqueeText from "@/components/common/MarqueeText";
-
 import { useAudioStore } from "@/hooks/stores/useAudioStore";
+import { useQueueStore } from "@/hooks/audio/TrackPlayer/useQueueStore";
 
-type NextTrackResolution =
-  | { shouldUpdate: false }
-  | { shouldUpdate: true; track: MediaItem | null };
-
-function resolveNextTrack(
+function resolveNextTrackFromQueue(
+  queue: MediaItem[],
+  activeMediaId: string | null,
+  activeIndexHint: number | null,
   repeatMode: RepeatMode,
   shuffle: boolean,
-): NextTrackResolution {
-  try {
-    // シャッフルモード時は次の曲を表示しない
-    if (shuffle && repeatMode !== RepeatMode.One) {
-      return { shouldUpdate: true, track: null };
+): MediaItem | null {
+  // シャッフルモード時は次の曲を表示しない（単曲リピートを除く）
+  if (shuffle && repeatMode !== RepeatMode.One) {
+    return null;
+  }
+
+  if (!activeMediaId || queue.length === 0) {
+    return null;
+  }
+
+  // 重複曲IDを含むプレイリストでも正しい再生位置を使うため、一致する場合は activeIndex を優先する
+  const currentIndex =
+    activeIndexHint !== null &&
+    activeIndexHint >= 0 &&
+    activeIndexHint < queue.length &&
+    queue[activeIndexHint]?.mediaId === activeMediaId
+      ? activeIndexHint
+      : queue.findIndex((item) => item.mediaId === activeMediaId);
+  if (currentIndex === -1) {
+    return null;
+  }
+
+  switch (repeatMode) {
+    case RepeatMode.One:
+      return queue[currentIndex] ?? null;
+
+    case RepeatMode.All: {
+      const nextTrackIndex =
+        currentIndex + 1 >= queue.length ? 0 : currentIndex + 1;
+      return queue[nextTrackIndex] ?? null;
     }
 
-    const queue = TrackPlayer.getQueue();
-    const currentIndex = TrackPlayer.getActiveMediaItemIndex();
-
-    if (currentIndex === null || queue.length === 0) {
-      return { shouldUpdate: false };
+    case RepeatMode.Off:
+    default: {
+      const nextTrackIndex = currentIndex + 1;
+      if (nextTrackIndex >= queue.length) {
+        return null;
+      }
+      return queue[nextTrackIndex] ?? null;
     }
-
-    let nextTrackIndex: number;
-
-    // リピートモードに応じた次の曲の決定
-    switch (repeatMode) {
-      case RepeatMode.One:
-        // 単曲リピートの場合は現在の曲
-        nextTrackIndex = currentIndex;
-        break;
-
-      case RepeatMode.All:
-        // キューリピートの場合
-        nextTrackIndex = currentIndex + 1;
-        if (nextTrackIndex >= queue.length) {
-          nextTrackIndex = 0; // 最初に戻る
-        }
-        break;
-
-      case RepeatMode.Off:
-      default:
-        // リピートなしの場合
-        nextTrackIndex = currentIndex + 1;
-        if (nextTrackIndex >= queue.length) {
-          return { shouldUpdate: true, track: null }; // 次の曲なし
-        }
-        break;
-    }
-
-    const nextTrack = queue[nextTrackIndex] ?? null;
-
-    // 次の曲のアートワークをプリフェッチして表示をスムーズにする
-    const nextArtwork = nextTrack?.artworkUrl;
-    if (nextArtwork && typeof nextArtwork === "string") {
-      Image.prefetch([nextArtwork]).catch(() => {
-        // プリフェッチ失敗はサイレントに無視
-      });
-    }
-
-    return { shouldUpdate: true, track: nextTrack };
-  } catch (error) {
-    console.error("次の曲の取得中にエラーが発生しました:", error);
-    return { shouldUpdate: false };
   }
 }
 
 /**
  * 次の曲を表示するコンポーネント
- * @returns {React.ReactElement} 次の曲の表示
+ * 同期ブロック呼び出しの TrackPlayer.getQueue() を使わず、
+ * JS 側 useQueueStore.queue と activeTrack?.mediaId から算出する。
+ * @returns {React.ReactElement | null} 次の曲の表示
  */
 function NextSong() {
   const activeTrack = useActiveMediaItem();
-  const [nextSong, setNextSong] = useState<MediaItem | null>(null);
+  const activeMediaId = activeTrack?.mediaId ?? null;
+  const queue = useQueueStore((state) => state.queue);
   const colors = useThemeStore((state) => state.colors);
 
   // Zustandから直接最小限の状態を購読
   const repeatMode = useAudioStore((state) => state.repeatMode);
   const shuffle = useAudioStore((state) => state.shuffle);
 
-  useEffect(() => {
-    const result = resolveNextTrack(repeatMode, shuffle);
-    if (result.shouldUpdate) {
-      setNextSong(result.track);
+  const nextSong = useMemo(() => {
+    let activeIndexHint: number | null = null;
+    if (activeMediaId && queue.length > 0) {
+      try {
+        activeIndexHint = TrackPlayer.getActiveMediaItemIndex();
+      } catch {
+        activeIndexHint = null;
+      }
     }
-  }, [activeTrack, repeatMode, shuffle]);
+    return resolveNextTrackFromQueue(
+      queue,
+      activeMediaId,
+      activeIndexHint,
+      repeatMode,
+      shuffle,
+    );
+  }, [queue, activeMediaId, repeatMode, shuffle]);
+
+  const nextArtworkUri =
+    typeof nextSong?.artworkUrl === "string" ? nextSong.artworkUrl : undefined;
+
+  useEffect(() => {
+    if (nextArtworkUri) {
+      Image.prefetch([nextArtworkUri]).catch(() => {
+        // プリフェッチ失敗はサイレントに無視
+      });
+    }
+  }, [nextArtworkUri]);
 
   if (!nextSong && !shuffle) {
     return null;
   }
 
   const isShuffleMode = shuffle && repeatMode !== RepeatMode.One;
-  const nextArtworkUri =
-    typeof nextSong?.artworkUrl === "string" ? nextSong.artworkUrl : undefined;
-
   const accent = colors.primaryLight ?? colors.primary;
 
   return (

@@ -1,5 +1,5 @@
 import React from "react";
-import { renderHook, act } from "@testing-library/react-native";
+import { renderHook, act, waitFor } from "@testing-library/react-native";
 import {
   useActiveTrackSync,
   PLAY_COUNT_DEBOUNCE_MS,
@@ -14,6 +14,12 @@ jest.mock("@/hooks/audio/useOnPlay", () => ({
   default: jest.fn(),
 }));
 
+const mockGetLocalSongById = jest.fn();
+jest.mock("@/actions/song/getLocalSongById", () => ({
+  __esModule: true,
+  default: (...args: unknown[]) => mockGetLocalSongById(...args),
+}));
+
 const mockSetCurrentSong = jest.fn();
 jest.mock("@/hooks/stores/useAudioStore", () => ({
   useAudioStore: jest.fn((selector: (s: any) => any) =>
@@ -22,9 +28,13 @@ jest.mock("@/hooks/stores/useAudioStore", () => ({
 }));
 
 const mockSetQueueState = jest.fn();
+let mockQueueSongMap: Record<string, any> = {};
 jest.mock("@/hooks/audio/TrackPlayer/useQueueStore", () => ({
   useQueueStore: jest.fn((selector: (s: any) => any) =>
-    selector({ setQueueState: mockSetQueueState }),
+    selector({
+      setQueueState: mockSetQueueState,
+      songMap: mockQueueSongMap,
+    }),
   ),
 }));
 
@@ -48,6 +58,8 @@ describe("useActiveTrackSync", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
+    mockQueueSongMap = {};
+    mockGetLocalSongById.mockResolvedValue(null);
     TrackPlayer.useActiveMediaItem.mockReturnValue(null);
   });
 
@@ -72,7 +84,7 @@ describe("useActiveTrackSync", () => {
     );
 
     act(() => {
-      activeTrack = { mediaId: "song-1", extras: { originalSong: song1 } };
+      activeTrack = { mediaId: "song-1" };
       rerender({ map: songMap });
     });
 
@@ -92,13 +104,42 @@ describe("useActiveTrackSync", () => {
     expect(mockOnPlay).toHaveBeenCalledWith("song-1");
   });
 
+  it("引数の songMap にない曲は useQueueStore.songMap から解決する", () => {
+    const mockOnPlay = jest.fn().mockResolvedValue(true);
+    useOnPlay.mockReturnValue(mockOnPlay);
+    mockQueueSongMap = { "song-2": song2 };
+
+    TrackPlayer.useActiveMediaItem.mockReturnValue({ mediaId: "song-2" });
+
+    renderHook(() => useActiveTrackSync({}));
+
+    expect(mockSetCurrentSong).toHaveBeenCalledWith(song2);
+    expect(mockGetLocalSongById).not.toHaveBeenCalled();
+  });
+
+  it("アプリ再起動後などで JS 側 songMap が空のときは SQLite (getLocalSongById) から補完する", async () => {
+    jest.useRealTimers();
+    const mockOnPlay = jest.fn().mockResolvedValue(true);
+    useOnPlay.mockReturnValue(mockOnPlay);
+    mockQueueSongMap = {};
+    mockGetLocalSongById.mockResolvedValue(song3);
+
+    TrackPlayer.useActiveMediaItem.mockReturnValue({ mediaId: "song-3" });
+
+    renderHook(() => useActiveTrackSync({}));
+
+    await waitFor(() => {
+      expect(mockGetLocalSongById).toHaveBeenCalledWith("song-3");
+      expect(mockSetCurrentSong).toHaveBeenCalledWith(song3);
+    });
+  });
+
   it("初期マウント時に既に存在する activeTrack は 3 秒経過しても onPlay を呼ばない", () => {
     const mockOnPlay = jest.fn().mockResolvedValue(true);
     useOnPlay.mockReturnValue(mockOnPlay);
 
     TrackPlayer.useActiveMediaItem.mockReturnValue({
       mediaId: "song-1",
-      extras: { originalSong: song1 },
     });
 
     renderHook(() => useActiveTrackSync(songMap));

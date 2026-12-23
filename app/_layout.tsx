@@ -12,7 +12,7 @@ import { Stack } from "expo-router";
 import { View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useNetworkStore } from "@/hooks/stores/useNetworkStore";
 import { useFonts } from "expo-font";
 import { BodoniModa_400Regular } from "@expo-google-fonts/bodoni-moda/400Regular";
@@ -23,7 +23,7 @@ import { Jost_700Bold } from "@expo-google-fonts/jost/700Bold";
 import { COLORS } from "@/constants/theme";
 
 // スプラッシュ画面を維持
-SplashScreen.preventAutoHideAsync();
+void Promise.resolve(SplashScreen.preventAutoHideAsync()).catch(() => {});
 
 // TrackPlayerのサービス登録用グローバル変数
 declare global {
@@ -44,6 +44,7 @@ if (!global.__TRACK_PLAYER_SERVICE_REGISTERED__) {
  */
 export default function RootLayout() {
   const showAuthModal = useAuthStore((state) => state.showAuthModal);
+  const splashHiddenRef = useRef(false);
 
   const [loaded, error] = useFonts({
     BodoniModa_400Regular,
@@ -60,11 +61,12 @@ export default function RootLayout() {
     return () => unsubscribe();
   }, [initNetwork]);
 
-  useEffect(() => {
-    if (loaded || error) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded, error]);
+  // フォント読込完了後にマウントされる AppInitializerProvider の DB マイグレーション完了と協調して SplashScreen を解除
+  const handleAppReady = useCallback(() => {
+    if (splashHiddenRef.current) return;
+    splashHiddenRef.current = true;
+    void Promise.resolve(SplashScreen.hideAsync()).catch(() => {});
+  }, []);
 
   if (!loaded && !error) {
     return null;
@@ -74,7 +76,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <QueryProvider>
         <AuthProvider>
-          <AppInitializerProvider>
+          <AppInitializerProvider onReady={handleAppReady}>
             <SyncProvider>
               <View style={{ flex: 1, backgroundColor: COLORS.background }}>
                 <StatusBar style="light" />

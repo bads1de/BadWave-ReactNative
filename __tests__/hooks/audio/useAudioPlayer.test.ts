@@ -42,6 +42,10 @@ jest.mock("@/hooks/audio/TrackPlayer", () => ({
   safeAsyncOperation: jest.fn((fn) => fn()),
 }));
 
+jest.mock("@/services/PlayerService", () => ({
+  ensurePlayerSetup: jest.fn().mockResolvedValue(true),
+}));
+
 const TrackPlayer = require("@rntp/player");
 const useOnPlay = require("@/hooks/audio/useOnPlay").default;
 const {
@@ -388,5 +392,54 @@ describe("usePlayControls", () => {
     });
 
     expect(res).toBe(false);
+  });
+
+  it("コールドスタート直後の togglePlayPause は ensurePlayerSetup() 完了を待機してから再生開始する", async () => {
+    const { ensurePlayerSetup } = require("@/services/PlayerService");
+    const callOrder: string[] = [];
+    let resolveSetup!: (value: boolean) => void;
+
+    ensurePlayerSetup.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          callOrder.push("ensurePlayerSetup:start");
+          resolveSetup = (val) => {
+            callOrder.push("ensurePlayerSetup:resolved");
+            resolve(val);
+          };
+        }),
+    );
+    const updateQueueWithContext = jest.fn().mockImplementation(async () => {
+      callOrder.push("updateQueueWithContext");
+      return true;
+    });
+    useQueueOperations.mockReturnValue({
+      updateQueueWithContext,
+      toggleShuffle: jest.fn(),
+      updateQueueState: jest.fn(),
+    });
+
+    const { result } = renderHook(() =>
+      usePlayControls([mockSongA, mockSongB], "home"),
+    );
+
+    let pendingPromise!: Promise<boolean | undefined>;
+    act(() => {
+      pendingPromise = result.current.togglePlayPause(mockSongA);
+    });
+
+    // ensurePlayerSetup 解決前はキュー更新が走らない
+    expect(updateQueueWithContext).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveSetup(true);
+      await pendingPromise;
+    });
+
+    expect(callOrder).toEqual([
+      "ensurePlayerSetup:start",
+      "ensurePlayerSetup:resolved",
+      "updateQueueWithContext",
+    ]);
   });
 });

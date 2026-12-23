@@ -3,122 +3,143 @@ import { render, waitFor, fireEvent } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { AppInitializerProvider } from "@/providers/AppInitializerProvider";
 import { useMigrations } from "drizzle-orm/expo-sqlite/migrator";
-import { setupPlayer } from "@/services/PlayerService";
+import { ensurePlayerSetup } from "@/services/PlayerService";
 
 // モック
 jest.mock("drizzle-orm/expo-sqlite/migrator", () => ({
   useMigrations: jest.fn(),
 }));
 
+const mockExecSync = jest.fn();
 jest.mock("@/lib/db/client", () => ({
   db: {},
+  expoDb: {
+    execSync: (...args: unknown[]) => mockExecSync(...args),
+  },
 }));
 
 jest.mock("@/drizzle/migrations", () => ({}));
 
 jest.mock("@/services/PlayerService", () => ({
-  setupPlayer: jest.fn(),
+  ensurePlayerSetup: jest.fn(),
 }));
 
 describe("AppInitializerProvider", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    (ensurePlayerSetup as jest.Mock).mockResolvedValue(true);
   });
 
-  it("マイグレーション中およびプレイヤーセットアップ中は初期化画面を表示すること", () => {
+  it("マイグレーション中は初期化画面を表示し、onReady を呼ばないこと", () => {
     (useMigrations as jest.Mock).mockReturnValue({
       success: false,
       error: null,
     });
-    (setupPlayer as jest.Mock).mockResolvedValue(false);
+    const onReady = jest.fn();
 
-    const { getByText } = render(
-      <AppInitializerProvider>
+    const { getByText, queryByText } = render(
+      <AppInitializerProvider onReady={onReady}>
         <Text>Loaded</Text>
-      </AppInitializerProvider>
+      </AppInitializerProvider>,
     );
 
     expect(getByText("Initializing...")).toBeTruthy();
+    expect(queryByText("Loaded")).toBeNull();
+    expect(onReady).not.toHaveBeenCalled();
   });
 
-  it("マイグレーションエラー時にエラー画面を表示すること", () => {
+  it("マイグレーションエラー時にエラー画面を表示し、onReady を 1 回呼ぶこと", () => {
     (useMigrations as jest.Mock).mockReturnValue({
       success: false,
       error: new Error("Migration failed"),
     });
+    const onReady = jest.fn();
 
     const { getByText } = render(
-      <AppInitializerProvider>
+      <AppInitializerProvider onReady={onReady}>
         <Text>Loaded</Text>
-      </AppInitializerProvider>
+      </AppInitializerProvider>,
     );
 
     expect(getByText("Database Error: Migration failed")).toBeTruthy();
+    expect(onReady).toHaveBeenCalledTimes(1);
   });
 
-  it("初期化が完了したら子要素を表示すること", async () => {
+  it("マイグレーション完了後はプレイヤー初期化完了を待たずに子要素を表示し、onReady を 1 回呼ぶこと", () => {
     (useMigrations as jest.Mock).mockReturnValue({
       success: true,
       error: null,
     });
-    (setupPlayer as jest.Mock).mockResolvedValue(true);
+    // ensurePlayerSetup が未解決のままであっても UI をブロックしない
+    (ensurePlayerSetup as jest.Mock).mockReturnValue(new Promise(() => {}));
+    const onReady = jest.fn();
 
-    const { getByText } = render(
-      <AppInitializerProvider>
+    const { getByText, queryByText } = render(
+      <AppInitializerProvider onReady={onReady}>
         <Text>Loaded</Text>
-      </AppInitializerProvider>
+      </AppInitializerProvider>,
     );
 
-    await waitFor(() => {
-      expect(getByText("Loaded")).toBeTruthy();
-    });
+    expect(getByText("Loaded")).toBeTruthy();
+    expect(queryByText("Initializing...")).toBeNull();
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(ensurePlayerSetup).toHaveBeenCalledTimes(1);
+    expect(mockExecSync).toHaveBeenCalledWith("PRAGMA foreign_keys = OFF;");
+    expect(mockExecSync).toHaveBeenCalledTimes(1);
   });
 
-  it("プレイヤー初期化失敗時にエラーとRetryボタンを表示し、再試行で復旧すること", async () => {
+  it("プレイヤー初期化失敗時も子要素を維持したままエラーバナーとRetryボタンを表示し、再試行で復旧すること", async () => {
     (useMigrations as jest.Mock).mockReturnValue({
       success: true,
       error: null,
     });
-    (setupPlayer as jest.Mock)
+    (ensurePlayerSetup as jest.Mock)
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true);
 
     const { getByText, queryByText } = render(
       <AppInitializerProvider>
         <Text>Loaded</Text>
-      </AppInitializerProvider>
+      </AppInitializerProvider>,
     );
+
+    expect(getByText("Loaded")).toBeTruthy();
 
     await waitFor(() => {
       expect(getByText("Retry")).toBeTruthy();
     });
-    expect(queryByText("Loaded")).toBeNull();
+    expect(getByText("Loaded")).toBeTruthy();
 
     fireEvent.press(getByText("Retry"));
 
     await waitFor(() => {
-      expect(getByText("Loaded")).toBeTruthy();
+      expect(queryByText("Retry")).toBeNull();
     });
-    expect(setupPlayer).toHaveBeenCalledTimes(2);
+    expect(getByText("Loaded")).toBeTruthy();
+    expect(ensurePlayerSetup).toHaveBeenCalledTimes(2);
   });
 
-  it("プレイヤー初期化で例外が発生した場合もエラーとRetryボタンを表示すること", async () => {
+  it("プレイヤー初期化で例外が発生した場合もエラーバナーとRetryボタンを表示すること", async () => {
     const errSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     (useMigrations as jest.Mock).mockReturnValue({
       success: true,
       error: null,
     });
-    (setupPlayer as jest.Mock).mockRejectedValueOnce(new Error("Audio init boom"));
+    (ensurePlayerSetup as jest.Mock).mockRejectedValueOnce(
+      new Error("Audio init boom"),
+    );
 
     const { getByText } = render(
       <AppInitializerProvider>
         <Text>Loaded</Text>
-      </AppInitializerProvider>
+      </AppInitializerProvider>,
     );
 
     await waitFor(() => {
       expect(getByText("Retry")).toBeTruthy();
     });
+    expect(getByText("Player Error: Audio init boom")).toBeTruthy();
+    expect(getByText("Loaded")).toBeTruthy();
     errSpy.mockRestore();
   });
 });

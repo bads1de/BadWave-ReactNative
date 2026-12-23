@@ -6,7 +6,8 @@ describe("useQueueStore", () => {
     useQueueStore.setState({
       isShuffleEnabled: false,
       originalQueue: [],
-      currentQueue: [],
+      queue: [],
+      songMap: {},
       lastProcessedTrackId: null,
       currentSongId: null,
       context: { type: null },
@@ -18,7 +19,8 @@ describe("useQueueStore", () => {
 
     expect(result.current.isShuffleEnabled).toBe(false);
     expect(result.current.originalQueue).toEqual([]);
-    expect(result.current.currentQueue).toEqual([]);
+    expect(result.current.queue).toEqual([]);
+    expect(result.current.songMap).toEqual({});
     expect(result.current.currentSongId).toBeNull();
     expect(result.current.context).toEqual({ type: null });
   });
@@ -44,8 +46,9 @@ describe("useQueueStore", () => {
       result.current.setQueueState(() => ({
         isShuffleEnabled: true,
         currentSongId: "song-1",
-        originalQueue: [{ id: "1" } as any],
-        currentQueue: [{ id: "1" } as any],
+        originalQueue: [{ mediaId: "1" } as any],
+        queue: [{ mediaId: "1" } as any],
+        songMap: { "1": { id: "1", title: "Song 1" } as any },
       }));
     });
 
@@ -56,7 +59,8 @@ describe("useQueueStore", () => {
     expect(result.current.isShuffleEnabled).toBe(false);
     expect(result.current.currentSongId).toBeNull();
     expect(result.current.originalQueue).toEqual([]);
-    expect(result.current.currentQueue).toEqual([]);
+    expect(result.current.queue).toEqual([]);
+    expect(result.current.songMap).toEqual({});
   });
 
   it("should not update if same currentSongId is set", () => {
@@ -78,10 +82,10 @@ describe("useQueueStore", () => {
 
     act(() => {
       result.current.setQueueState(() => ({
-        context: { type: "search", query: "test" },
+        context: { type: "search", id: "test" },
       }));
     });
 
-    expect(result.current.context).toEqual({ type: "search", query: "test" });
+    expect(result.current.context).toEqual({ type: "search", id: "test" });
   });
 });

@@ -42,56 +42,110 @@ export const AUDIO_CACHE_MAX_SIZE_BYTES = 150 * 1024 * 1024;
  */
 // モジュールレベルのセットアップ状態フラグ（v5 の setupPlayer は二重呼び出しで例外を投げる）
 let isPlayerSetup = false;
+// 進行中のセットアップ Promise（並列呼び出し・初回再生タップでの重複初期化を防止）
+let setupPromise: Promise<boolean> | null = null;
+// セットアップ成功時の通知リスナー（AppInitializerProvider のエラーバナー自動解除用）
+const setupSuccessListeners = new Set<() => void>();
 
-export async function setupPlayer(): Promise<boolean> {
+function markPlayerSetupSuccess(): void {
+  isPlayerSetup = true;
+  setupSuccessListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // リスナー例外は呼び出し元へ波及させない
+    }
+  });
+}
+
+/**
+ * プレイヤーのセットアップ成功を購読する（外部からの ensurePlayerSetup 成功時通知用）。
+ */
+export function subscribePlayerSetupSuccess(listener: () => void): () => void {
+  setupSuccessListeners.add(listener);
+  return () => {
+    setupSuccessListeners.delete(listener);
+  };
+}
+
+export function setupPlayer(): Promise<boolean> {
   if (isPlayerSetup) {
-    return true;
+    return Promise.resolve(true);
   }
 
-  try {
-    // 新規セットアップ（150MB ディスクキャッシュ + 次曲 1 件先読み）
-    TrackPlayer.setupPlayer({
-      contentType: "music",
-      handleAudioBecomingNoisy: true,
-      cache: {
-        maxSizeBytes: AUDIO_CACHE_MAX_SIZE_BYTES,
-        preloading: { window: 1 },
-      },
-      android: {
-        wakeMode: "network",
-        taskRemovedBehavior: "stop",
-      },
-    });
+  if (setupPromise) {
+    return setupPromise;
+  }
 
-    // VideoPlayer 生成前に動画キャッシュ上限（100MB）を設定
-    if (typeof setVideoCacheSizeAsync === "function") {
-      await setVideoCacheSizeAsync(VIDEO_CACHE_MAX_SIZE_BYTES).catch(() => {});
-    }
+  const promise = (async () => {
+    try {
+      // 新規セットアップ（150MB ディスクキャッシュ + 次曲 1 件先読み）
+      // 既にネイティブ側が起動済みの場合のみ setupPlayer の二重呼び出し例外を許容する
+      try {
+        TrackPlayer.setupPlayer({
+          contentType: "music",
+          handleAudioBecomingNoisy: true,
+          cache: {
+            maxSizeBytes: AUDIO_CACHE_MAX_SIZE_BYTES,
+            preloading: { window: 1 },
+          },
+          android: {
+            wakeMode: "network",
+            taskRemovedBehavior: "stop",
+          },
+        });
+      } catch (setupError) {
+        if (!isPlayerServiceRunning()) {
+          throw setupError;
+        }
+      }
 
-    // リモートコントロール（ロック画面・通知・カーオーディオ等）はネイティブ処理、
-    // フォアグラウンド/バックグラウンドでの JS イベント監視も行うため hybrid を使用
-    TrackPlayer.setCommands({
-      capabilities: [
-        PlayerCommand.PlayPause,
-        PlayerCommand.Next,
-        PlayerCommand.Previous,
-        PlayerCommand.Seek,
-        PlayerCommand.Stop,
-      ],
-      handling: "hybrid",
-    });
+      // VideoPlayer 生成前に動画キャッシュ上限（100MB）を設定
+      if (typeof setVideoCacheSizeAsync === "function") {
+        await setVideoCacheSizeAsync(VIDEO_CACHE_MAX_SIZE_BYTES).catch(
+          () => {},
+        );
+      }
 
-    isPlayerSetup = true;
-    return true;
-  } catch (error) {
-    // すでにセットアップ済み（getPlaybackState が例外を投げない）なら成功扱い
-    if (isPlayerServiceRunning()) {
-      isPlayerSetup = true;
+      // リモートコントロール（ロック画面・通知・カーオーディオ等）はネイティブ処理、
+      // フォアグラウンド/バックグラウンドでの JS イベント監視も行うため hybrid を使用
+      // setCommands 失敗時は isPlayerServiceRunning() で握りつぶさず再試行可能にする
+      TrackPlayer.setCommands({
+        capabilities: [
+          PlayerCommand.PlayPause,
+          PlayerCommand.Next,
+          PlayerCommand.Previous,
+          PlayerCommand.Seek,
+          PlayerCommand.Stop,
+        ],
+        handling: "hybrid",
+      });
+
+      markPlayerSetupSuccess();
       return true;
+    } catch (error) {
+      console.error("プレイヤーのセットアップに失敗しました:", error);
+      throw new Error("プレイヤーのセットアップに失敗しました", { cause: error });
     }
-    console.error("プレイヤーのセットアップに失敗しました:", error);
-    throw new Error("プレイヤーのセットアップに失敗しました");
-  }
+  })();
+
+  const clearInFlight = () => {
+    if (setupPromise === promise) {
+      setupPromise = null;
+    }
+  };
+
+  setupPromise = promise;
+  void promise.then(clearInFlight, clearInFlight);
+  return promise;
+}
+
+/**
+ * プレイヤーのセットアップ完了を保証する（進行中のセットアップ Promise を共有）
+ * コールドスタート直後の再生操作で二重初期化や未初期化エラーを防ぐために使用する。
+ */
+export function ensurePlayerSetup(): Promise<boolean> {
+  return setupPlayer();
 }
 
 /**
@@ -158,6 +212,8 @@ export function registerPlaybackService() {
 export function __resetPlaybackService() {
   isServiceRegistered = false;
   isPlayerSetup = false;
+  setupPromise = null;
+  setupSuccessListeners.clear();
 }
 
 // 列挙型のエクスポート

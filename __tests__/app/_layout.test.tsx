@@ -47,9 +47,20 @@ jest.mock("@/providers/AuthProvider", () => ({
 }));
 
 jest.mock("@/providers/AppInitializerProvider", () => ({
-  AppInitializerProvider: ({ children }: { children: React.ReactNode }) => {
+  AppInitializerProvider: ({
+    children,
+    onReady,
+  }: {
+    children: React.ReactNode;
+    onReady?: () => void;
+  }) => {
     const React = require("react");
     const { View } = require("react-native");
+    React.useEffect(() => {
+      if (mockInitializerReady) {
+        onReady?.();
+      }
+    }, [onReady]);
     if (!mockInitializerReady) {
       return React.createElement(View, { testID: "initializer-pending" });
     }
@@ -95,13 +106,14 @@ describe("RootLayout", () => {
     (Font.useFonts as jest.Mock).mockReturnValue([true, null]);
   });
 
-  it("AppInitializerProvider が完了するまで SyncProvider がマウントされないこと（外側配置の検証）", () => {
+  it("AppInitializerProvider が完了するまで SyncProvider がマウントされず、SplashScreen.hideAsync も呼ばれないこと", () => {
     mockInitializerReady = false;
     const { getByTestId, queryByTestId } = render(<RootLayout />);
 
     expect(getByTestId("initializer-pending")).toBeTruthy();
     expect(queryByTestId("sync-provider")).toBeNull();
     expect(mockSyncMount).not.toHaveBeenCalled();
+    expect(SplashScreen.hideAsync).not.toHaveBeenCalled();
   });
 
   it("AppInitializerProvider が完了して children を描画すると SyncProvider がマウントされること", () => {
@@ -113,7 +125,7 @@ describe("RootLayout", () => {
     expect(mockSyncMount).toHaveBeenCalledTimes(1);
   });
 
-  it("expo-font の useFonts に必要な 5 つのフォントキーが渡され、ロード完了時に SplashScreen.hideAsync が呼ばれること", () => {
+  it("expo-font の useFonts に必要な 5 つのフォントキーが渡され、AppInitializerProvider 完了時に SplashScreen.hideAsync が 1 回呼ばれること", () => {
     render(<RootLayout />);
 
     expect(Font.useFonts).toHaveBeenCalledWith({

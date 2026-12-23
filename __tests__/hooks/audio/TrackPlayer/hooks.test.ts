@@ -15,6 +15,10 @@ import * as utils from "@/hooks/audio/TrackPlayer/utils";
 jest.mock("@rntp/player");
 const mockedTrackPlayer = TrackPlayer as jest.Mocked<typeof TrackPlayer>;
 
+jest.mock("@/services/PlayerService", () => ({
+  ensurePlayerSetup: jest.fn<() => Promise<boolean>>().mockResolvedValue(true),
+}));
+
 // utilsのモック
 jest.mock("@/hooks/audio/TrackPlayer/utils", () => {
   const actual = jest.requireActual("@/hooks/audio/TrackPlayer/utils") as any;
@@ -180,7 +184,8 @@ describe("TrackPlayer hooks", () => {
 
         expect(state.isShuffleEnabled).toBe(false);
         expect(state.originalQueue).toEqual([]);
-        expect(state.currentQueue).toEqual([]);
+        expect(state.queue).toEqual([]);
+        expect(state.songMap).toEqual({});
         expect(state.lastProcessedTrackId).toBeNull();
         expect(state.currentSongId).toBeNull();
         expect(state.context.type).toBeNull();
@@ -295,7 +300,7 @@ describe("TrackPlayer hooks", () => {
         });
 
         const state = result.current.getQueueState();
-        expect(state.currentQueue[0].id).toBe(mockTracks[0].mediaId);
+        expect(state.queue[0].mediaId).toBe(mockTracks[0].mediaId);
       });
 
       it("エラー時にisPlayingをfalseに設定する", async () => {
@@ -606,12 +611,7 @@ describe("TrackPlayer hooks", () => {
     });
 
     describe("addToQueue", () => {
-      it("キューに曲を追加する", async () => {
-        mockedTrackPlayer.getQueue.mockReturnValue([
-          ...mockTracks,
-          mockTracks[0],
-        ]);
-
+      it("キューに曲を追加し、同期 TrackPlayer.getQueue() を呼ばず JS 側ストアを更新する", async () => {
         const { result } = renderHook(() => useQueueOperations(setIsPlaying));
 
         await act(async () => {
@@ -620,17 +620,58 @@ describe("TrackPlayer hooks", () => {
 
         expect(utils.convertToTracks).toHaveBeenCalledWith(mockSongs);
         expect(TrackPlayer.addMediaItems).toHaveBeenCalledWith(mockTracks);
-        expect(TrackPlayer.getQueue).toHaveBeenCalled();
+        expect(TrackPlayer.getQueue).not.toHaveBeenCalled();
+        const state = result.current.getQueueState();
+        expect(state.queue).toEqual(mockTracks);
+        expect(state.songMap[mockSongs[0].id]).toEqual(mockSongs[0]);
       });
 
       it("指定されたインデックスの前に曲を挿入する", async () => {
         const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        act(() => {
+          result.current.updateQueueState(() => ({
+            queue: [mockTracks[0], mockTracks[1]],
+            originalQueue: [mockTracks[0], mockTracks[1]],
+          }));
+        });
 
         await act(async () => {
           await result.current.addToQueue(mockSongs, 1);
         });
 
         expect(TrackPlayer.insertMediaItems).toHaveBeenCalledWith(1, mockTracks);
+      });
+
+      it("範囲外の insertBeforeIndex はキュー長にクランプしシャッフル時の originalQueue を維持する", async () => {
+        (
+          utils.convertToTracks as jest.MockedFunction<
+            typeof utils.convertToTracks
+          >
+        ).mockResolvedValueOnce([mockTracks[2]]);
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        act(() => {
+          result.current.updateQueueState(() => ({
+            isShuffleEnabled: true,
+            queue: [mockTracks[1]],
+            originalQueue: [mockTracks[0], mockTracks[1]],
+          }));
+        });
+
+        await act(async () => {
+          await result.current.addToQueue([mockSongs[2]], 99);
+        });
+
+        expect(TrackPlayer.insertMediaItems).toHaveBeenCalledWith(1, [
+          mockTracks[2],
+        ]);
+        const state = result.current.getQueueState();
+        expect(state.originalQueue).toEqual([
+          mockTracks[0],
+          mockTracks[1],
+          mockTracks[2],
+        ]);
       });
     });
 
@@ -658,7 +699,8 @@ describe("TrackPlayer hooks", () => {
           result.current.updateQueueState(() => ({
             isShuffleEnabled: true,
             originalQueue: mockTracks,
-            currentQueue: mockTracks.map((t) => ({ id: t.mediaId as string })),
+            queue: mockTracks,
+            songMap: { "song-1": mockSongs[0] },
             currentSongId: "song-1",
             context: mockContext,
           }));
@@ -673,7 +715,8 @@ describe("TrackPlayer hooks", () => {
         const state = result.current.getQueueState();
         expect(state.isShuffleEnabled).toBe(false);
         expect(state.originalQueue).toEqual([]);
-        expect(state.currentQueue).toEqual([]);
+        expect(state.queue).toEqual([]);
+        expect(state.songMap).toEqual({});
         expect(state.lastProcessedTrackId).toBeNull();
         expect(state.currentSongId).toBeNull();
         expect(state.context.type).toBeNull();

@@ -1,5 +1,6 @@
 import React from "react";
 import { renderHook, waitFor, act } from "@testing-library/react";
+import { AppState, AppStateStatus } from "react-native";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { clearUserLocalData } from "@/actions/auth/clearUserLocalData";
@@ -11,6 +12,8 @@ jest.mock("@/lib/supabase", () => ({
     auth: {
       getSession: jest.fn(),
       onAuthStateChange: jest.fn(),
+      startAutoRefresh: jest.fn(),
+      stopAutoRefresh: jest.fn(),
     },
   },
 }));
@@ -254,6 +257,133 @@ describe("AuthProvider", () => {
     });
 
     expect(result.current.session).toBe(refreshedSession);
+  });
+
+  it("toggles supabase.auth autoRefresh based on AppState transitions and stops on unmount", () => {
+    const initialAppState = AppState.currentState;
+    const appStateListeners: Array<(state: AppStateStatus) => void> = [];
+    Object.defineProperty(AppState, "currentState", {
+      value: "active",
+      writable: true,
+      configurable: true,
+    });
+    const addListenerSpy = jest
+      .spyOn(AppState, "addEventListener")
+      .mockImplementation((_type, cb) => {
+        appStateListeners.push(cb);
+        return {
+          remove: jest.fn(() => {
+            const idx = appStateListeners.indexOf(cb);
+            if (idx !== -1) appStateListeners.splice(idx, 1);
+          }),
+        } as any;
+      });
+
+    try {
+      const { unmount } = renderHook(() => useAuth(), { wrapper });
+
+      expect(supabase.auth.startAutoRefresh).toHaveBeenCalledTimes(1);
+      expect(supabase.auth.stopAutoRefresh).not.toHaveBeenCalled();
+
+      act(() => {
+        appStateListeners.forEach((cb) => cb("background"));
+      });
+      expect(supabase.auth.stopAutoRefresh).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        appStateListeners.forEach((cb) => cb("inactive"));
+      });
+      expect(supabase.auth.stopAutoRefresh).toHaveBeenCalledTimes(2);
+
+      act(() => {
+        appStateListeners.forEach((cb) => cb("active"));
+      });
+      expect(supabase.auth.startAutoRefresh).toHaveBeenCalledTimes(2);
+
+      unmount();
+      expect(supabase.auth.stopAutoRefresh).toHaveBeenCalledTimes(3);
+    } finally {
+      addListenerSpy.mockRestore();
+      Object.defineProperty(AppState, "currentState", {
+        value: initialAppState,
+        writable: true,
+        configurable: true,
+      });
+    }
+  });
+
+  it("calls stopAutoRefresh on mount when initial AppState is not active", () => {
+    const initialAppState = AppState.currentState;
+    Object.defineProperty(AppState, "currentState", {
+      value: "background",
+      writable: true,
+      configurable: true,
+    });
+    const addListenerSpy = jest
+      .spyOn(AppState, "addEventListener")
+      .mockReturnValue({ remove: jest.fn() } as any);
+
+    try {
+      const { unmount } = renderHook(() => useAuth(), { wrapper });
+
+      expect(supabase.auth.startAutoRefresh).not.toHaveBeenCalled();
+      expect(supabase.auth.stopAutoRefresh).toHaveBeenCalledTimes(1);
+
+      unmount();
+    } finally {
+      addListenerSpy.mockRestore();
+      Object.defineProperty(AppState, "currentState", {
+        value: initialAppState,
+        writable: true,
+        configurable: true,
+      });
+    }
+  });
+
+  it("clears previous user local data, sync cooldown, and query cache on direct account switch without SIGNED_OUT", async () => {
+    let authChangeHandler: ((event: string, session: any) => void) | undefined;
+    const sessionUserA = {
+      access_token: "token-a",
+      user: { id: "user-a" },
+    };
+    const sessionUserB = {
+      access_token: "token-b",
+      user: { id: "user-b" },
+    };
+
+    supabase.auth.getSession.mockResolvedValue({
+      data: { session: sessionUserA },
+      error: null,
+    });
+    supabase.auth.onAuthStateChange.mockImplementation((cb: any) => {
+      authChangeHandler = cb;
+      return {
+        data: {
+          subscription: { unsubscribe: jest.fn() },
+        },
+      };
+    });
+
+    const removeQueriesSpy = jest.spyOn(queryClient, "removeQueries");
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.session).toBe(sessionUserA);
+    });
+
+    await act(async () => {
+      authChangeHandler?.("SIGNED_IN", sessionUserB);
+    });
+
+    expect(result.current.session).toBe(sessionUserB);
+    expect(storage.delete).toHaveBeenCalledWith(SYNC_STORAGE_KEY);
+    expect(clearUserLocalData).toHaveBeenCalledTimes(1);
+    expect(removeQueriesSpy).toHaveBeenCalledWith({
+      queryKey: [CACHED_QUERIES.playlists],
+    });
+    expect(removeQueriesSpy).toHaveBeenCalledWith({
+      queryKey: [CACHED_QUERIES.likedSongs],
+    });
   });
 });
 

@@ -3,6 +3,7 @@ import { setVideoCacheSizeAsync } from "expo-video";
 import { VIDEO_CACHE_MAX_SIZE_BYTES } from "@/lib/audio/videoPlayerConfig";
 import {
   setupPlayer,
+  ensurePlayerSetup,
   registerPlaybackService,
   __resetPlaybackService,
 } from "@/services/PlayerService";
@@ -38,6 +39,8 @@ jest.mock("@rntp/player", () => ({
 describe("PlayerService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    (TrackPlayer.setupPlayer as jest.Mock).mockReset();
+    (TrackPlayer.getPlaybackState as jest.Mock).mockReset();
     __resetPlaybackService();
   });
 
@@ -116,6 +119,54 @@ describe("PlayerService", () => {
       const result = await setupPlayer();
 
       expect(result).toBe(true);
+    });
+  });
+
+  describe("ensurePlayerSetup", () => {
+    it("並列呼び出し時は進行中の Promise を共有し TrackPlayer.setupPlayer を 1 回だけ実行する", async () => {
+      let resolveVideoCache!: () => void;
+      (setVideoCacheSizeAsync as jest.Mock).mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveVideoCache = resolve;
+          }),
+      );
+
+      const p1 = ensurePlayerSetup();
+      const p2 = ensurePlayerSetup();
+      const p3 = setupPlayer();
+
+      expect(p1).toBe(p2);
+      expect(p1).toBe(p3);
+      expect(TrackPlayer.setupPlayer).toHaveBeenCalledTimes(1);
+
+      resolveVideoCache();
+      await expect(Promise.all([p1, p2, p3])).resolves.toEqual([
+        true,
+        true,
+        true,
+      ]);
+      expect(TrackPlayer.setupPlayer).toHaveBeenCalledTimes(1);
+    });
+
+    it("初回失敗後に setupPromise がクリアされ、再呼び出しでリトライ成功できる", async () => {
+      const errSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+      (TrackPlayer.setupPlayer as jest.Mock).mockReset();
+      (TrackPlayer.getPlaybackState as jest.Mock).mockReset();
+      (TrackPlayer.setupPlayer as jest.Mock).mockImplementationOnce(() => {
+        throw new Error("Temporary failure");
+      });
+      (TrackPlayer.getPlaybackState as jest.Mock).mockImplementationOnce(() => {
+        throw new Error("Not initialized");
+      });
+
+      await expect(ensurePlayerSetup()).rejects.toThrow(
+        "プレイヤーのセットアップに失敗しました",
+      );
+
+      await expect(ensurePlayerSetup()).resolves.toBe(true);
+      expect(TrackPlayer.setupPlayer).toHaveBeenCalledTimes(2);
+      errSpy.mockRestore();
     });
   });
 

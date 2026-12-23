@@ -12,7 +12,8 @@ interface QueueStore extends QueueState {
 const initialQueueState: QueueState = {
   isShuffleEnabled: false,
   originalQueue: [],
-  currentQueue: [],
+  queue: [],
+  songMap: {},
   lastProcessedTrackId: null,
   currentSongId: null,
   context: {

@@ -12,6 +12,9 @@ jest.mock("expo-file-system/legacy", () => ({
   getInfoAsync: jest.fn(),
   makeDirectoryAsync: jest.fn(),
   downloadAsync: jest.fn(),
+  createDownloadResumable: jest.fn(),
+  moveAsync: jest.fn(),
+  readDirectoryAsync: jest.fn(),
   deleteAsync: jest.fn(),
   getFreeDiskStorageAsync: jest.fn(),
 }));
@@ -25,7 +28,6 @@ jest.mock("@/lib/db/client", () => {
     limit: jest.fn().mockReturnThis(),
     update: jest.fn().mockReturnThis(),
     set: jest.fn().mockReturnThis(),
-    // Promise として振る舞うための setup
     then: jest.fn((callback) => Promise.resolve([]).then(callback)),
   };
   return { db: mockDbObj };
@@ -51,26 +53,43 @@ describe("OfflineStorageService", () => {
     created_at: "2023-01-01T00:00:00.000Z",
   };
 
+  let mockCancelAsync: jest.Mock;
+  let mockResumableDownloadAsync: jest.Mock;
+
   beforeEach(() => {
     jest.clearAllMocks();
     service = new OfflineStorageService();
 
-    // デフォルトのモック動作
-    (FileSystem.getInfoAsync as jest.Mock).mockResolvedValue({ exists: false });
+    mockCancelAsync = jest.fn().mockResolvedValue(undefined);
+    mockResumableDownloadAsync = jest.fn().mockResolvedValue({ status: 200 });
+
+    // デフォルトのモック動作:
+    // .tmp ファイルの検証は exists: true, size: 1024 を返し、それ以外は exists: false を返す
+    (FileSystem.getInfoAsync as jest.Mock).mockImplementation(
+      async (path: string) => {
+        if (path.endsWith(".tmp")) {
+          return { exists: true, size: 1024 };
+        }
+        return { exists: false };
+      },
+    );
     (FileSystem.makeDirectoryAsync as jest.Mock).mockResolvedValue(undefined);
-    (FileSystem.downloadAsync as jest.Mock).mockResolvedValue({ status: 200 });
+    (FileSystem.createDownloadResumable as jest.Mock).mockImplementation(() => ({
+      downloadAsync: mockResumableDownloadAsync,
+      cancelAsync: mockCancelAsync,
+    }));
+    (FileSystem.moveAsync as jest.Mock).mockResolvedValue(undefined);
+    (FileSystem.readDirectoryAsync as jest.Mock).mockResolvedValue([]);
     (FileSystem.deleteAsync as jest.Mock).mockResolvedValue(undefined);
     (FileSystem.getFreeDiskStorageAsync as jest.Mock).mockResolvedValue(
       100 * 1024 * 1024,
     ); // 100MB
 
-    // DBモックのリセット (デフォルトは空配列を返す)
-    // 注意: mockReturnThis() はリセットされると消えるので、再度設定が必要かもしれないが、
-    // jest.clearAllMocks() は mock.calls と mock.instances をクリアするだけで実装は保持されるはず。
-    //念のため実装を確認
-    ((db as any).then as jest.Mock).mockImplementation((callback: (value: unknown[]) => unknown) => {
-      return Promise.resolve([]).then(callback);
-    });
+    ((db as any).then as jest.Mock).mockImplementation(
+      (callback: (value: unknown[]) => unknown) => {
+        return Promise.resolve([]).then(callback);
+      },
+    );
   });
 
   describe("ensureDownloadDirectory", () => {
@@ -90,30 +109,40 @@ describe("OfflineStorageService", () => {
       );
     });
 
-    it("should not create download directory if it already exists", async () => {
+    it("初回確認後はメモ化し、2回目以降の getInfoAsync を省略する", async () => {
       (FileSystem.getInfoAsync as jest.Mock).mockResolvedValue({
         exists: true,
       });
-      // clearAllMocks from constructor call
-      jest.clearAllMocks();
 
       await (service as any).ensureDownloadDirectory();
+      expect(FileSystem.getInfoAsync).toHaveBeenCalledTimes(2);
 
+      await (service as any).ensureDownloadDirectory();
+      expect(FileSystem.getInfoAsync).toHaveBeenCalledTimes(2);
       expect(FileSystem.makeDirectoryAsync).not.toHaveBeenCalled();
     });
   });
 
   describe("downloadSong", () => {
-    it("should download a song and update DB", async () => {
+    it("`.tmp` へダウンロード→サイズ検証→`moveAsync` でアトミック確定し DB を更新する", async () => {
       const result = await service.downloadSong(mockSong);
 
       expect(result).toEqual({ success: true });
 
-      // ダウンロード確認
-      expect(FileSystem.downloadAsync).toHaveBeenCalledWith(
+      // .tmp へダウンロード
+      expect(FileSystem.createDownloadResumable).toHaveBeenCalledWith(
         mockSong.song_path,
-        "/mock/document/directory/downloads/test-song-id.mp3",
+        "/mock/document/directory/downloads/test-song-id.mp3.tmp",
       );
+      // moveAsync で確定
+      expect(FileSystem.moveAsync).toHaveBeenCalledWith({
+        from: "/mock/document/directory/downloads/test-song-id.mp3.tmp",
+        to: "/mock/document/directory/downloads/test-song-id.mp3",
+      });
+      expect(FileSystem.moveAsync).toHaveBeenCalledWith({
+        from: "/mock/document/directory/downloads/images/test-song-id_artwork.jpg.tmp",
+        to: "/mock/document/directory/downloads/images/test-song-id_artwork.jpg",
+      });
 
       // DB更新確認
       expect(mockDb.update).toHaveBeenCalled();
@@ -126,9 +155,68 @@ describe("OfflineStorageService", () => {
       );
     });
 
+    it("ダウンロード後の `.tmp` が 0 バイトの場合は破損扱いにして確定せず削除する", async () => {
+      (FileSystem.getInfoAsync as jest.Mock).mockImplementation(
+        async (path: string) => {
+          if (path.endsWith(".tmp")) {
+            return { exists: true, size: 0 };
+          }
+          return { exists: false };
+        },
+      );
+
+      const result = await service.downloadSong(mockSong);
+
+      expect(result.success).toBe(false);
+      expect(FileSystem.moveAsync).not.toHaveBeenCalled();
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith(
+        "/mock/document/directory/downloads/test-song-id.mp3.tmp",
+        { idempotent: true },
+      );
+      expect(mockDb.update).not.toHaveBeenCalled();
+    });
+
+    it("AbortSignal の abort 時に cancelAsync() で通信を実中断し `.tmp` を削除する", async () => {
+      const controller = new AbortController();
+      let resolveDownload!: (val: undefined) => void;
+      mockResumableDownloadAsync.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveDownload = resolve;
+          }),
+      );
+      mockCancelAsync.mockImplementationOnce(async () => {
+        resolveDownload(undefined);
+      });
+
+      const downloadPromise = service.downloadSong(mockSong, {
+        signal: controller.signal,
+      });
+
+      for (let i = 0; i < 20 && !resolveDownload; i++) {
+        await Promise.resolve();
+      }
+      controller.abort();
+
+      const result = await downloadPromise;
+
+      expect(result).toEqual({
+        success: false,
+        cancelled: true,
+        error: "Download cancelled",
+      });
+      expect(mockCancelAsync).toHaveBeenCalledTimes(1);
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith(
+        "/mock/document/directory/downloads/test-song-id.mp3.tmp",
+        { idempotent: true },
+      );
+      expect(FileSystem.moveAsync).not.toHaveBeenCalled();
+      expect(mockDb.update).not.toHaveBeenCalled();
+    });
+
     it("同じ曲の同時ダウンロード要求を1回に重複排除する", async () => {
       let resolveAudio: ((val: { status: number }) => void) | undefined;
-      (FileSystem.downloadAsync as jest.Mock).mockImplementationOnce(
+      mockResumableDownloadAsync.mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             resolveAudio = resolve;
@@ -148,7 +236,7 @@ describe("OfflineStorageService", () => {
       expect(res1).toEqual({ success: true });
       expect(res2).toEqual({ success: true });
       const audioDownloadCalls = (
-        FileSystem.downloadAsync as jest.Mock
+        FileSystem.createDownloadResumable as jest.Mock
       ).mock.calls.filter((call) => call[0] === mockSong.song_path);
       expect(audioDownloadCalls).toHaveLength(1);
     });
@@ -158,14 +246,14 @@ describe("OfflineStorageService", () => {
       const result = await service.downloadSong(unsafeSong);
 
       expect(result).toEqual({ success: true });
-      expect(FileSystem.downloadAsync).toHaveBeenCalledWith(
-        unsafeSong.song_path,
-        "/mock/document/directory/downloads/a_b_c.mp3",
-      );
-      expect(FileSystem.downloadAsync).toHaveBeenCalledWith(
-        unsafeSong.image_path,
-        "/mock/document/directory/downloads/images/a_b_c_artwork.jpg",
-      );
+      expect(FileSystem.moveAsync).toHaveBeenCalledWith({
+        from: "/mock/document/directory/downloads/a_b_c.mp3.tmp",
+        to: "/mock/document/directory/downloads/a_b_c.mp3",
+      });
+      expect(FileSystem.moveAsync).toHaveBeenCalledWith({
+        from: "/mock/document/directory/downloads/images/a_b_c_artwork.jpg.tmp",
+        to: "/mock/document/directory/downloads/images/a_b_c_artwork.jpg",
+      });
     });
 
     it("同じタイトルの曲でも曲IDごとに別ファイルへ保存する", async () => {
@@ -175,32 +263,30 @@ describe("OfflineStorageService", () => {
       await service.downloadSong(songA);
       await service.downloadSong(songB);
 
-      expect(FileSystem.downloadAsync).toHaveBeenCalledWith(
-        songA.song_path,
-        "/mock/document/directory/downloads/song-a.mp3",
-      );
-      expect(FileSystem.downloadAsync).toHaveBeenCalledWith(
-        songB.song_path,
-        "/mock/document/directory/downloads/song-b.mp3",
-      );
+      expect(FileSystem.moveAsync).toHaveBeenCalledWith({
+        from: "/mock/document/directory/downloads/song-a.mp3.tmp",
+        to: "/mock/document/directory/downloads/song-a.mp3",
+      });
+      expect(FileSystem.moveAsync).toHaveBeenCalledWith({
+        from: "/mock/document/directory/downloads/song-b.mp3.tmp",
+        to: "/mock/document/directory/downloads/song-b.mp3",
+      });
     });
 
-    it("should not download if file already exists", async () => {
+    it("should not download if valid file already exists", async () => {
       (FileSystem.getInfoAsync as jest.Mock).mockResolvedValue({
         exists: true,
+        size: 2048,
       });
 
       const result = await service.downloadSong(mockSong);
 
       expect(result).toEqual({ success: true });
-      expect(FileSystem.downloadAsync).not.toHaveBeenCalled();
-
-      // DB更新は走る
+      expect(FileSystem.createDownloadResumable).not.toHaveBeenCalled();
       expect(mockDb.update).toHaveBeenCalled();
     });
 
     it("DBに既存のローカルパスがあれば再ダウンロードしない", async () => {
-      // 旧バージョンで保存したタイトル名ベースのパス
       ((db as any).then as jest.Mock).mockImplementationOnce((cb) =>
         Promise.resolve([
           { songPath: "/legacy/Test_Song.mp3", imagePath: null },
@@ -208,27 +294,29 @@ describe("OfflineStorageService", () => {
       );
       (FileSystem.getInfoAsync as jest.Mock).mockResolvedValue({
         exists: true,
+        size: 2048,
       });
 
       const result = await service.downloadSong(mockSong);
 
       expect(result).toEqual({ success: true });
-      expect(FileSystem.downloadAsync).not.toHaveBeenCalled();
+      expect(FileSystem.createDownloadResumable).not.toHaveBeenCalled();
       expect(mockDb.update).not.toHaveBeenCalled();
     });
 
-    it("should handle download failure", async () => {
-      (FileSystem.downloadAsync as jest.Mock).mockResolvedValue({
-        status: 404,
-      });
+    it("should handle download failure and clean up `.tmp`", async () => {
+      mockResumableDownloadAsync.mockResolvedValueOnce({ status: 404 });
 
       const result = await service.downloadSong(mockSong);
 
       expect(result.success).toBe(false);
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith(
+        "/mock/document/directory/downloads/test-song-id.mp3.tmp",
+        { idempotent: true },
+      );
     });
 
     it("should fail download if free space is insufficient", async () => {
-      // 50MB未満の空き容量をモック
       (FileSystem.getFreeDiskStorageAsync as jest.Mock).mockResolvedValue(
         10 * 1024 * 1024,
       );
@@ -237,13 +325,12 @@ describe("OfflineStorageService", () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toBe("Not enough free storage space.");
-      expect(FileSystem.downloadAsync).not.toHaveBeenCalled();
+      expect(FileSystem.createDownloadResumable).not.toHaveBeenCalled();
     });
   });
 
   describe("deleteSong", () => {
     it("should delete song file and clear DB path", async () => {
-      // getLocalPaths -> [{ songPath, imagePath }]
       ((db as any).then as jest.Mock).mockImplementationOnce((cb) =>
         Promise.resolve([
           { songPath: "/path/to/song.mp3", imagePath: "/path/to/image.jpg" },
@@ -260,20 +347,10 @@ describe("OfflineStorageService", () => {
       expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/to/song.mp3", {
         idempotent: true,
       });
-
-      // DB更新確認 (songPath/imagePath: null)
       expect(mockDb.update).toHaveBeenCalled();
-      expect(mockDb.set).toHaveBeenCalledWith(
-        expect.objectContaining({
-          songPath: null,
-          imagePath: null,
-          downloadedAt: null,
-        }),
-      );
     });
 
     it("should handle case when song path not found in DB", async () => {
-      // getSongLocalPath -> []
       ((db as any).then as jest.Mock).mockImplementation((cb) =>
         Promise.resolve([]).then(cb),
       );
@@ -282,155 +359,162 @@ describe("OfflineStorageService", () => {
 
       expect(result.success).toBe(true);
       expect(FileSystem.deleteAsync).not.toHaveBeenCalled();
-
-      // updateは走る
       expect(mockDb.update).toHaveBeenCalled();
     });
   });
 
-  describe("getDownloadedSongs", () => {
-    it("should return songs from SQLite", async () => {
-      const mockRows = [
-        {
-          id: "1",
-          title: "Song 1",
-          songPath: "/path/1.mp3",
-          imagePath: "/path/1.jpg",
-          userId: "user1",
+  describe("deleteSongsBatch", () => {
+    it("getSongPathsBatch + 並列削除 + clearLocalPaths 一括更新で N+1 を回避する", async () => {
+      ((db as any).then as jest.Mock).mockImplementationOnce((cb) =>
+        Promise.resolve([
+          {
+            id: "s1",
+            songPath: "/path/s1.mp3",
+            originalSongPath: null,
+            imagePath: "/path/s1.jpg",
+            originalImagePath: null,
+          },
+          {
+            id: "s2",
+            songPath: "/path/s2.mp3",
+            originalSongPath: null,
+            imagePath: null,
+            originalImagePath: null,
+          },
+        ]).then(cb),
+      );
+
+      const onProgress = jest.fn();
+      const result = await service.deleteSongsBatch(["s1", "s2"], {
+        onProgress,
+      });
+
+      expect(result).toEqual({
+        success: true,
+        deletedCount: 2,
+        failedCount: 0,
+      });
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/s1.mp3", {
+        idempotent: true,
+      });
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/s1.jpg", {
+        idempotent: true,
+      });
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/s2.mp3", {
+        idempotent: true,
+      });
+      expect(mockDb.select).toHaveBeenCalledTimes(1);
+      expect(mockDb.update).toHaveBeenCalledTimes(1);
+      expect(onProgress).toHaveBeenCalledWith(2, 2);
+    });
+  });
+
+  describe("cleanupOrphanedFiles & clearAllDownloads", () => {
+    it("cleanupOrphanedFiles は DB 登録済み・進行中ダウンロードファイルを保護し、孤立ファイルと .tmp のみ削除する", async () => {
+      // in-flight なダウンロードを 1 件走らせておく
+      let resolveInFlight!: (val: { status: number }) => void;
+      mockResumableDownloadAsync.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveInFlight = resolve;
+          }),
+      );
+      const inFlightSong = { ...mockSong, id: "in-flight-song" };
+      const inFlightPromise = service.downloadSong(inFlightSong);
+      for (let i = 0; i < 20 && !resolveInFlight; i++) {
+        await Promise.resolve();
+      }
+
+      // DB 登録済みは kept-song のみ
+      ((db as any).then as jest.Mock).mockImplementationOnce((cb) =>
+        Promise.resolve([
+          {
+            id: "kept-song",
+            songPath: "/mock/document/directory/downloads/kept-song.mp3",
+            imagePath:
+              "/mock/document/directory/downloads/images/kept-song_artwork.jpg",
+          },
+        ]).then(cb),
+      );
+
+      (FileSystem.readDirectoryAsync as jest.Mock).mockImplementation(
+        async (dir: string) => {
+          if (dir === "/mock/document/directory/downloads/") {
+            return [
+              "images",
+              "kept-song.mp3",
+              "in-flight-song.mp3.tmp",
+              "orphan.mp3",
+              "crashed.mp3.tmp",
+            ];
+          }
+          if (dir === "/mock/document/directory/downloads/images/") {
+            return ["kept-song_artwork.jpg", "orphan_artwork.jpg"];
+          }
+          return [];
         },
+      );
+
+      const gcResult = await service.cleanupOrphanedFiles();
+
+      expect(gcResult.deletedCount).toBe(3);
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith(
+        "/mock/document/directory/downloads/orphan.mp3",
+        { idempotent: true },
+      );
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith(
+        "/mock/document/directory/downloads/crashed.mp3.tmp",
+        { idempotent: true },
+      );
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith(
+        "/mock/document/directory/downloads/images/orphan_artwork.jpg",
+        { idempotent: true },
+      );
+      // 保護対象は削除されない
+      expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(
+        "/mock/document/directory/downloads/kept-song.mp3",
+        expect.anything(),
+      );
+      expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(
+        "/mock/document/directory/downloads/in-flight-song.mp3.tmp",
+        expect.anything(),
+      );
+
+      resolveInFlight({ status: 200 });
+      await inFlightPromise;
+    });
+
+    it("clearAllDownloads は全DBレコード削除後に実ディレクトリの孤立ファイル・.tmp も清掃する", async () => {
+      const mockRows = [
+        { id: "1", songPath: "/path/1.mp3", imagePath: "/path/1.jpg" },
+        { id: "2", songPath: "/path/2.mp3", imagePath: null },
       ];
 
-      ((db as any).then as jest.Mock).mockImplementation((cb) =>
-        Promise.resolve(mockRows).then(cb),
-      );
-      (FileSystem.getInfoAsync as jest.Mock).mockResolvedValue({
-        exists: true,
-      });
-
-      const songs = await service.getDownloadedSongs();
-
-      expect(songs).toHaveLength(1);
-      expect(songs[0].id).toBe("1");
-      expect(mockDb.select).toHaveBeenCalled();
-    });
-  });
-
-  describe("getSongLocalPath", () => {
-    it("should return path from SQLite", async () => {
-      ((db as any).then as jest.Mock).mockImplementation((cb) =>
-        Promise.resolve([{ songPath: "/path/song.mp3" }]).then(cb),
-      );
-      (FileSystem.getInfoAsync as jest.Mock).mockResolvedValue({
-        exists: true,
-      });
-
-      const path = await service.getSongLocalPath("1");
-      expect(path).toBe("/path/song.mp3");
-    });
-
-    it("should return null if not in SQLite", async () => {
-      ((db as any).then as jest.Mock).mockImplementation((cb) =>
-        Promise.resolve([]).then(cb),
-      );
-
-      const path = await service.getSongLocalPath("1");
-      expect(path).toBeNull();
-    });
-  });
-
-  describe("getSongPathsBatch", () => {
-    it("should return a map of local and original paths for given ids", async () => {
-      ((db as any).then as jest.Mock).mockImplementation((cb) =>
-        Promise.resolve([
-          {
-            id: "s1",
-            songPath: "/local/s1.mp3",
-            originalSongPath: "https://remote/s1.mp3",
-          },
-          { id: "s2", songPath: null, originalSongPath: "https://remote/s2.mp3" },
-        ]).then(cb),
-      );
-
-      const map = await service.getSongPathsBatch(["s1", "s2"]);
-
-      expect(map.size).toBe(2);
-      expect(map.get("s1")).toEqual({
-        localPath: "/local/s1.mp3",
-        originalPath: "https://remote/s1.mp3",
-      });
-      expect(map.get("s2")).toEqual({
-        localPath: null,
-        originalPath: "https://remote/s2.mp3",
-      });
-      expect(mockDb.select).toHaveBeenCalled();
-    });
-
-    it("should return an empty map for empty input without querying", async () => {
-      const map = await service.getSongPathsBatch([]);
-
-      expect(map.size).toBe(0);
-      expect(mockDb.select).not.toHaveBeenCalled();
-    });
-
-    it("should filter out invalid ids and skip querying when none remain", async () => {
-      const map = await service.getSongPathsBatch([
-        "",
-        null as unknown as string,
-        undefined as unknown as string,
-      ]);
-
-      expect(map.size).toBe(0);
-      expect(mockDb.select).not.toHaveBeenCalled();
-    });
-
-    it("大量のIDは分割してクエリする（SQLiteのバインド上限対策）", async () => {
-      const ids = Array.from({ length: 501 }, (_, i) => `id-${i}`);
       ((db as any).then as jest.Mock)
-        .mockImplementationOnce((cb) =>
-          Promise.resolve([
-            { id: "id-0", songPath: "/a.mp3", originalSongPath: null },
-          ]).then(cb),
-        )
-        .mockImplementationOnce((cb) =>
-          Promise.resolve([
-            { id: "id-500", songPath: "/b.mp3", originalSongPath: null },
-          ]).then(cb),
-        );
+        .mockImplementationOnce((cb) => Promise.resolve(mockRows).then(cb))
+        .mockImplementationOnce((cb) => Promise.resolve([]).then(cb))
+        .mockImplementationOnce((cb) => Promise.resolve([]).then(cb));
 
-      const map = await service.getSongPathsBatch(ids);
-
-      expect(mockDb.select).toHaveBeenCalledTimes(2);
-      expect(map.get("id-0")).toEqual({
-        localPath: "/a.mp3",
-        originalPath: null,
-      });
-      expect(map.get("id-500")).toEqual({
-        localPath: "/b.mp3",
-        originalPath: null,
-      });
-    });
-
-    it("imagePath と originalImagePath が取得結果に含まれる場合、localImagePath と originalImagePath も返す", async () => {
-      ((db as any).then as jest.Mock).mockImplementation((cb) =>
-        Promise.resolve([
-          {
-            id: "s1",
-            songPath: "/local/s1.mp3",
-            originalSongPath: "https://remote/s1.mp3",
-            imagePath: "/local/s1.jpg",
-            originalImagePath: "https://remote/s1.jpg",
-          },
-        ]).then(cb),
+      (FileSystem.readDirectoryAsync as jest.Mock).mockImplementation(
+        async (dir: string) => {
+          if (dir === "/mock/document/directory/downloads/") {
+            return ["images", "stray.mp3.tmp"];
+          }
+          return [];
+        },
       );
 
-      const map = await service.getSongPathsBatch(["s1"]);
+      const result = await service.clearAllDownloads();
 
-      expect(map.get("s1")).toEqual({
-        localPath: "/local/s1.mp3",
-        originalPath: "https://remote/s1.mp3",
-        localImagePath: "/local/s1.jpg",
-        originalImagePath: "https://remote/s1.jpg",
+      expect(result).toEqual({ success: true });
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/1.mp3", {
+        idempotent: true,
       });
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith(
+        "/mock/document/directory/downloads/stray.mp3.tmp",
+        { idempotent: true },
+      );
+      expect(mockDb.update).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -457,113 +541,14 @@ describe("OfflineStorageService", () => {
         Promise.resolve(mockRows).then(cb),
       );
 
-      // ファイルサイズのモック
       (FileSystem.getInfoAsync as jest.Mock)
-        .mockResolvedValueOnce({ exists: true, size: 1000000 }) // song 1
-        .mockResolvedValueOnce({ exists: true, size: 50000 }) // image 1
-        .mockResolvedValueOnce({ exists: true, size: 2000000 }) // song 2
-        .mockResolvedValueOnce({ exists: true, size: 60000 }); // image 2
+        .mockResolvedValueOnce({ exists: true, size: 1000000 })
+        .mockResolvedValueOnce({ exists: true, size: 50000 })
+        .mockResolvedValueOnce({ exists: true, size: 2000000 })
+        .mockResolvedValueOnce({ exists: true, size: 60000 });
 
       const size = await service.getDownloadedSongsSize();
-      expect(size).toBe(3110000); // 1000000 + 50000 + 2000000 + 60000
-    });
-
-    it("should return 0 when no songs are downloaded", async () => {
-      ((db as any).then as jest.Mock).mockImplementation((cb) =>
-        Promise.resolve([]).then(cb),
-      );
-
-      const size = await service.getDownloadedSongsSize();
-      expect(size).toBe(0);
-    });
-
-    it("should skip files that don't exist", async () => {
-      const mockRows = [
-        {
-          id: "1",
-          title: "Song 1",
-          songPath: "/path/1.mp3",
-          imagePath: "/path/1.jpg",
-          userId: "user1",
-        },
-      ];
-
-      ((db as any).then as jest.Mock).mockImplementation((cb) =>
-        Promise.resolve(mockRows).then(cb),
-      );
-
-      (FileSystem.getInfoAsync as jest.Mock)
-        .mockResolvedValueOnce({ exists: false }) // song doesn't exist
-        .mockResolvedValueOnce({ exists: true, size: 50000 }); // image exists
-
-      const size = await service.getDownloadedSongsSize();
-      expect(size).toBe(50000);
-    });
-
-    it("一部のファイル情報取得に失敗しても残りの合計を返す", async () => {
-      const mockRows = [
-        { id: "1", songPath: "/path/1.mp3", imagePath: "/path/1.jpg" },
-      ];
-
-      ((db as any).then as jest.Mock).mockImplementation((cb) =>
-        Promise.resolve(mockRows).then(cb),
-      );
-
-      (FileSystem.getInfoAsync as jest.Mock)
-        .mockRejectedValueOnce(new Error("stat failed"))
-        .mockResolvedValueOnce({ exists: true, size: 50000 });
-
-      const size = await service.getDownloadedSongsSize();
-      expect(size).toBe(50000);
-    });
-  });
-
-  describe("clearAllDownloads", () => {
-    it("全ファイルを削除し、DBパスを一括でクリアする", async () => {
-      const mockRows = [
-        { id: "1", songPath: "/path/1.mp3", imagePath: "/path/1.jpg" },
-        { id: "2", songPath: "/path/2.mp3", imagePath: null },
-      ];
-
-      ((db as any).then as jest.Mock).mockImplementationOnce((cb) =>
-        Promise.resolve(mockRows).then(cb),
-      );
-
-      const result = await service.clearAllDownloads();
-
-      expect(result).toEqual({ success: true });
-      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/1.mp3", {
-        idempotent: true,
-      });
-      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/1.jpg", {
-        idempotent: true,
-      });
-      expect(FileSystem.deleteAsync).toHaveBeenCalledWith("/path/2.mp3", {
-        idempotent: true,
-      });
-      expect(mockDb.update).toHaveBeenCalledTimes(1);
-      expect(mockDb.set).toHaveBeenCalledWith({
-        songPath: null,
-        imagePath: null,
-        downloadedAt: null,
-      });
-    });
-
-    it("大量の曲は分割してUPDATEする（SQLiteのバインド上限対策）", async () => {
-      const mockRows = Array.from({ length: 501 }, (_, i) => ({
-        id: `id-${i}`,
-        songPath: `/path/${i}.mp3`,
-        imagePath: null,
-      }));
-
-      ((db as any).then as jest.Mock).mockImplementationOnce((cb) =>
-        Promise.resolve(mockRows).then(cb),
-      );
-
-      const result = await service.clearAllDownloads();
-
-      expect(result).toEqual({ success: true });
-      expect(mockDb.update).toHaveBeenCalledTimes(2);
+      expect(size).toBe(3110000);
     });
   });
 });

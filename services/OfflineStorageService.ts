@@ -16,6 +16,45 @@ import clearLocalPaths from "@/actions/download/clearLocalPaths";
  */
 const FILE_IO_CONCURRENCY = 20;
 
+export interface DownloadResult {
+  success: boolean;
+  cancelled?: boolean;
+  error?: string;
+}
+
+export interface DownloadSongOptions {
+  signal?: AbortSignal;
+}
+
+export interface BatchDeleteOptions {
+  signal?: AbortSignal;
+  onProgress?: (current: number, total: number) => void;
+}
+
+export interface BatchDeleteResult {
+  success: boolean;
+  cancelled?: boolean;
+  deletedCount: number;
+  failedCount: number;
+  error?: string;
+}
+
+function sanitizeSongId(songId: string): string {
+  return songId.replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+
+function isValidExistingFile(
+  info: FileSystem.FileInfo,
+): info is FileSystem.FileInfo & { exists: true } {
+  if (!info.exists) {
+    return false;
+  }
+  if ("size" in info && typeof info.size === "number" && info.size <= 0) {
+    return false;
+  }
+  return true;
+}
+
 async function runInChunks<T, R>(
   items: T[],
   task: (item: T) => Promise<R>,
@@ -33,11 +72,18 @@ async function runInChunks<T, R>(
 
 /**
  * オフライン再生のためのストレージサービス
- * ファイルのダウンロード・削除・容量チェックを担当する。
+ * ファイルのダウンロード・削除・容量チェック・孤立ファイル GC を担当する。
  *
  * DB (SQLite) への読み書きは actions/download/ に委譲し、
  * このサービスは FileSystem 操作とその組み立てに専念する。
  */
+interface InFlightDownloadEntry {
+  promise: Promise<DownloadResult>;
+  controller: AbortController;
+  activeCallers: number;
+  cancelling: boolean;
+}
+
 export class OfflineStorageService {
   private readonly DOWNLOAD_DIR = FileSystem.documentDirectory + "downloads/";
   private readonly IMAGES_DIR =
@@ -45,86 +91,199 @@ export class OfflineStorageService {
   private readonly MINIMUM_FREE_SPACE = 50 * 1024 * 1024; // 50MB
   private readonly inFlightDownloads = new Map<
     string,
-    Promise<{ success: boolean; error?: string }>
+    InFlightDownloadEntry
   >();
+  private dirInitializedPromise: Promise<void> | null = null;
 
   /**
-   * ダウンロードディレクトリが存在することを確認
+   * ダウンロードディレクトリが存在することを確認（初回成功後はメモ化）
    */
   private async ensureDownloadDirectory(): Promise<void> {
+    if (this.dirInitializedPromise) {
+      return this.dirInitializedPromise;
+    }
+
+    const initPromise = (async () => {
+      try {
+        const dirInfo = await FileSystem.getInfoAsync(this.DOWNLOAD_DIR);
+
+        if (!dirInfo.exists) {
+          await FileSystem.makeDirectoryAsync(this.DOWNLOAD_DIR, {
+            intermediates: true,
+          });
+        }
+
+        // 画像ディレクトリも確認
+        const imagesDirInfo = await FileSystem.getInfoAsync(this.IMAGES_DIR);
+
+        if (!imagesDirInfo.exists) {
+          await FileSystem.makeDirectoryAsync(this.IMAGES_DIR, {
+            intermediates: true,
+          });
+        }
+      } catch (error) {
+        console.error("Failed to create download directory:", error);
+        throw error;
+      }
+    })();
+
+    this.dirInitializedPromise = initPromise;
+    void initPromise.catch(() => {
+      if (this.dirInitializedPromise === initPromise) {
+        this.dirInitializedPromise = null;
+      }
+    });
+    return initPromise;
+  }
+
+  /**
+   * `.tmp` へダウンロード → サイズ検証 → `moveAsync` でアトミック確定する共通ヘルパー。
+   * `signal` の abort 時は `DownloadResumable.cancelAsync()` で通信を実中断し `.tmp` を削除する。
+   */
+  private async downloadFileAtomically(
+    url: string,
+    finalPath: string,
+    signal?: AbortSignal,
+  ): Promise<DownloadResult> {
+    if (signal?.aborted) {
+      return {
+        success: false,
+        cancelled: true,
+        error: "Download cancelled",
+      };
+    }
+
+    const tmpPath = `${finalPath}.tmp`;
+    const downloadResumable = FileSystem.createDownloadResumable(url, tmpPath);
+
+    const onAbort = () => {
+      void downloadResumable.cancelAsync().catch(() => {});
+    };
+
+    if (signal) {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+
     try {
-      const dirInfo = await FileSystem.getInfoAsync(this.DOWNLOAD_DIR);
+      const downloadResult = await downloadResumable.downloadAsync();
 
-      if (!dirInfo.exists) {
-        await FileSystem.makeDirectoryAsync(this.DOWNLOAD_DIR, {
-          intermediates: true,
-        });
+      if (signal?.aborted || !downloadResult) {
+        await FileSystem.deleteAsync(tmpPath, { idempotent: true }).catch(
+          () => {},
+        );
+        return {
+          success: false,
+          cancelled: true,
+          error: "Download cancelled",
+        };
       }
 
-      // 画像ディレクトリも確認
-      const imagesDirInfo = await FileSystem.getInfoAsync(this.IMAGES_DIR);
-
-      if (!imagesDirInfo.exists) {
-        await FileSystem.makeDirectoryAsync(this.IMAGES_DIR, {
-          intermediates: true,
-        });
+      if (downloadResult.status !== 200) {
+        await FileSystem.deleteAsync(tmpPath, { idempotent: true }).catch(
+          () => {},
+        );
+        return {
+          success: false,
+          error: `Download failed with status code: ${downloadResult.status}`,
+        };
       }
-    } catch (error) {
-      console.error("Failed to create download directory:", error);
+
+      // ダウンロード完了後のサイズ検証（0 バイト破損ファイルの確定を防止）
+      const tmpInfo = await FileSystem.getInfoAsync(tmpPath);
+      if (!isValidExistingFile(tmpInfo)) {
+        await FileSystem.deleteAsync(tmpPath, { idempotent: true }).catch(
+          () => {},
+        );
+        return {
+          success: false,
+          error: "Downloaded file is empty or missing.",
+        };
+      }
+
+      if (signal?.aborted) {
+        await FileSystem.deleteAsync(tmpPath, { idempotent: true }).catch(
+          () => {},
+        );
+        return {
+          success: false,
+          cancelled: true,
+          error: "Download cancelled",
+        };
+      }
+
+      // アトミックに最終パスへ確定
+      await FileSystem.moveAsync({ from: tmpPath, to: finalPath });
+      return { success: true };
+    } catch (downloadError) {
+      await FileSystem.deleteAsync(tmpPath, { idempotent: true }).catch(
+        () => {},
+      );
+      if (signal?.aborted) {
+        return {
+          success: false,
+          cancelled: true,
+          error: "Download cancelled",
+        };
+      }
+      throw downloadError;
+    } finally {
+      if (signal) {
+        signal.removeEventListener("abort", onAbort);
+      }
     }
   }
 
   /**
-   * 画像をダウンロードし、ローカルパスを返す
+   * 画像を `.tmp` 経由でアトミックにダウンロードし、ローカルパスを返す
    * @param imageUrl 画像のURL
    * @param songId 曲のID
-   * @returns ローカルパス（失敗時はnull）
+   * @param signal キャンセル用 AbortSignal
+   * @returns ローカルパス（失敗・キャンセル時はnull）
    */
   private async downloadImage(
     imageUrl: string,
     songId: string,
+    signal?: AbortSignal,
   ): Promise<string | null> {
     try {
-      // 画像URLが空の場合はスキップ
-      if (!imageUrl) {
+      // 画像URLが空またはキャンセル済みの場合はスキップ
+      if (!imageUrl || signal?.aborted) {
         return null;
       }
 
       // 保存先のローカルパスを作成（曲音声と同じくIDをサニタイズ）
-      const sanitizedId = songId.replace(/[^a-zA-Z0-9_-]/g, "_");
+      const sanitizedId = sanitizeSongId(songId);
       const localPath = `${this.IMAGES_DIR}${sanitizedId}_artwork.jpg`;
 
-      // 既にダウンロード済みかチェック
+      // 既に有効なファイルがダウンロード済みかチェック
       const fileInfo = await FileSystem.getInfoAsync(localPath);
 
-      if (fileInfo.exists) {
+      if (isValidExistingFile(fileInfo)) {
         console.log(`Image already downloaded: ${songId}`);
         return localPath;
       }
 
-      // ダウンロード実行
-      try {
-        const downloadResult = await FileSystem.downloadAsync(
-          imageUrl,
-          localPath,
+      if (fileInfo.exists) {
+        await FileSystem.deleteAsync(localPath, { idempotent: true }).catch(
+          () => {},
         );
-
-        if (downloadResult.status === 200) {
-          console.log(`Image downloaded successfully: ${songId}`);
-          return localPath;
-        } else {
-          console.error(
-            `Image download failed with status code: ${downloadResult.status}`,
-          );
-          // 失敗した場合は残留ファイルをクリーンアップ
-          await FileSystem.deleteAsync(localPath, { idempotent: true });
-          return null;
-        }
-      } catch (downloadError) {
-        // ネットワークエラー等での中断時もクリーンアップ
-        await FileSystem.deleteAsync(localPath, { idempotent: true });
-        throw downloadError;
       }
+
+      const result = await this.downloadFileAtomically(
+        imageUrl,
+        localPath,
+        signal,
+      );
+
+      if (result.success) {
+        console.log(`Image downloaded successfully: ${songId}`);
+        return localPath;
+      }
+
+      if (!result.cancelled) {
+        console.error(result.error ?? `Image download failed: ${songId}`);
+      }
+      return null;
     } catch (error) {
       console.error("Error downloading image:", error);
       return null;
@@ -134,28 +293,118 @@ export class OfflineStorageService {
   /**
    * 曲をダウンロードし、ローカルDBにパスを保存（同一IDの同時ダウンロードを重複排除）
    * @param song ダウンロードする曲
+   * @param options キャンセル用 AbortSignal 等
    * @returns ダウンロード結果
    */
-  async downloadSong(
-    song: Song,
-  ): Promise<{ success: boolean; error?: string }> {
-    const existing = this.inFlightDownloads.get(song.id);
-    if (existing) {
-      return existing;
+  private attachCallerToEntry(
+    entry: InFlightDownloadEntry,
+    signal?: AbortSignal,
+  ): Promise<DownloadResult> {
+    entry.activeCallers += 1;
+
+    if (!signal) {
+      return entry.promise;
     }
 
-    const promise = this.downloadSongInternal(song).finally(() => {
-      this.inFlightDownloads.delete(song.id);
+    return new Promise<DownloadResult>((resolve) => {
+      let settled = false;
+
+      const finish = (result: DownloadResult) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onCallerAbort);
+        resolve(result);
+      };
+
+      const onCallerAbort = () => {
+        entry.activeCallers = Math.max(0, entry.activeCallers - 1);
+        if (entry.activeCallers === 0) {
+          entry.cancelling = true;
+          entry.controller.abort();
+        }
+        finish({
+          success: false,
+          cancelled: true,
+          error: "Download cancelled",
+        });
+      };
+
+      if (signal.aborted) {
+        onCallerAbort();
+        return;
+      }
+
+      signal.addEventListener("abort", onCallerAbort, { once: true });
+      void entry.promise.then(finish);
     });
-    this.inFlightDownloads.set(song.id, promise);
-    return promise;
+  }
+
+  async downloadSong(
+    song: Song,
+    options?: DownloadSongOptions,
+  ): Promise<DownloadResult> {
+    const signal = options?.signal;
+    if (signal?.aborted) {
+      return {
+        success: false,
+        cancelled: true,
+        error: "Download cancelled",
+      };
+    }
+
+    while (true) {
+      const existing = this.inFlightDownloads.get(song.id);
+      if (existing) {
+        if (existing.cancelling) {
+          // キャンセル後処理（cancelAsync / .tmp 削除）の完了を待ってから新規開始する
+          await existing.promise;
+          if (signal?.aborted) {
+            return {
+              success: false,
+              cancelled: true,
+              error: "Download cancelled",
+            };
+          }
+          continue;
+        }
+        return this.attachCallerToEntry(existing, signal);
+      }
+
+      const controller = new AbortController();
+      const entry: InFlightDownloadEntry = {
+        promise: Promise.resolve({ success: false }),
+        controller,
+        activeCallers: 0,
+        cancelling: false,
+      };
+
+      entry.promise = this.downloadSongInternal(song, controller.signal).finally(
+        () => {
+          if (this.inFlightDownloads.get(song.id) === entry) {
+            this.inFlightDownloads.delete(song.id);
+          }
+        },
+      );
+
+      this.inFlightDownloads.set(song.id, entry);
+      return this.attachCallerToEntry(entry, signal);
+    }
   }
 
   private async downloadSongInternal(
     song: Song,
-  ): Promise<{ success: boolean; error?: string }> {
+    signal?: AbortSignal,
+  ): Promise<DownloadResult> {
     try {
       await this.ensureDownloadDirectory();
+
+      if (signal?.aborted) {
+        return {
+          success: false,
+          cancelled: true,
+          error: "Download cancelled",
+        };
+      }
 
       // 旧バージョンでタイトル名から保存した既存ファイルも再利用する
       const existingPaths = await getLocalPaths(song.id);
@@ -163,20 +412,20 @@ export class OfflineStorageService {
         const existingInfo = await FileSystem.getInfoAsync(
           existingPaths.songPath,
         );
-        if (existingInfo.exists) {
+        if (isValidExistingFile(existingInfo)) {
           console.log(`Song already downloaded: ${song.title}`);
           return { success: true };
         }
       }
 
       // ファイル名には曲IDを使用する（同名タイトルの曲が上書きされるのを防ぐ）
-      const sanitizedId = song.id.replace(/[^a-zA-Z0-9_-]/g, "_");
+      const sanitizedId = sanitizeSongId(song.id);
       const localPath = `${this.DOWNLOAD_DIR}${sanitizedId}.mp3`;
 
-      // 既にダウンロード済みかチェック
+      // 既にダウンロード済みかチェック（0 バイト破損ファイルは削除して再取得）
       const fileInfo = await FileSystem.getInfoAsync(localPath);
 
-      if (fileInfo.exists) {
+      if (isValidExistingFile(fileInfo)) {
         console.log(`Song already downloaded: ${song.title}`);
         // DBの状態も念のため更新（既存のアートワークパスは維持する）
         await setLocalPaths({
@@ -185,6 +434,12 @@ export class OfflineStorageService {
           imagePath: existingPaths.imagePath,
         });
         return { success: true };
+      }
+
+      if (fileInfo.exists) {
+        await FileSystem.deleteAsync(localPath, { idempotent: true }).catch(
+          () => {},
+        );
       }
 
       // 新規ダウンロードの前にストレージの空き容量をチェック
@@ -196,47 +451,71 @@ export class OfflineStorageService {
         };
       }
 
-      // ダウンロード実行
-      try {
-        const downloadResult = await FileSystem.downloadAsync(
-          song.song_path,
-          localPath,
-        );
+      // `.tmp` 経由でアトミックに音声をダウンロード
+      const audioResult = await this.downloadFileAtomically(
+        song.song_path,
+        localPath,
+        signal,
+      );
 
-        if (downloadResult.status === 200) {
-          // 画像もダウンロード
-          const imageLocalPath = await this.downloadImage(
-            song.image_path,
-            song.id,
-          );
-
-          // SQLite にローカルパスを保存
-          await setLocalPaths({
-            songId: song.id,
-            songPath: localPath,
-            imagePath: imageLocalPath,
-          });
-
-          return { success: true };
-        } else {
-          console.error(
-            `Download failed with status code: ${downloadResult.status}`,
-          );
-
-          // 失敗した場合は残留ファイルをクリーンアップ
-          await FileSystem.deleteAsync(localPath, { idempotent: true });
-
-          return {
-            success: false,
-            error: `Download failed with status code: ${downloadResult.status}`,
-          };
+      if (!audioResult.success) {
+        if (!audioResult.cancelled) {
+          console.error(audioResult.error);
         }
-      } catch (downloadError) {
-        // ネットワークエラー等での中断時もクリーンアップ
-        await FileSystem.deleteAsync(localPath, { idempotent: true });
-        throw downloadError;
+        return audioResult;
       }
+
+      // 画像もダウンロード
+      const imageLocalPath = await this.downloadImage(
+        song.image_path,
+        song.id,
+        signal,
+      );
+
+      if (signal?.aborted) {
+        await FileSystem.deleteAsync(localPath, { idempotent: true }).catch(
+          () => {},
+        );
+        if (imageLocalPath) {
+          await FileSystem.deleteAsync(imageLocalPath, {
+            idempotent: true,
+          }).catch(() => {});
+        }
+        return {
+          success: false,
+          cancelled: true,
+          error: "Download cancelled",
+        };
+      }
+
+      // SQLite にローカルパスを保存（DB 保存失敗時は配置済みファイルをロールバック削除）
+      try {
+        await setLocalPaths({
+          songId: song.id,
+          songPath: localPath,
+          imagePath: imageLocalPath,
+        });
+      } catch (dbError) {
+        await FileSystem.deleteAsync(localPath, { idempotent: true }).catch(
+          () => {},
+        );
+        if (imageLocalPath) {
+          await FileSystem.deleteAsync(imageLocalPath, {
+            idempotent: true,
+          }).catch(() => {});
+        }
+        throw dbError;
+      }
+
+      return { success: true };
     } catch (error) {
+      if (signal?.aborted) {
+        return {
+          success: false,
+          cancelled: true,
+          error: "Download cancelled",
+        };
+      }
       console.error("Error downloading song:", error);
 
       return {
@@ -293,6 +572,125 @@ export class OfflineStorageService {
 
       return {
         success: false,
+        error: getErrorMessage(error),
+      };
+    }
+  }
+
+  /**
+   * 複数曲のダウンロードを一括削除する（getSongPathsBatch + 並列削除 + clearLocalPaths 一括更新）
+   */
+  async deleteSongsBatch(
+    songIds: string[],
+    options?: BatchDeleteOptions,
+  ): Promise<BatchDeleteResult> {
+    if (songIds.length === 0) {
+      return { success: true, deletedCount: 0, failedCount: 0 };
+    }
+
+    const signal = options?.signal;
+    const onProgress = options?.onProgress;
+
+    if (signal?.aborted) {
+      return {
+        success: false,
+        cancelled: true,
+        deletedCount: 0,
+        failedCount: 0,
+        error: "Delete cancelled",
+      };
+    }
+
+    try {
+      const pathMap = await getSongPathsBatch(songIds);
+      const clearedIds: string[] = [];
+      let failedCount = 0;
+      let completedCount = 0;
+      let firstError: unknown = null;
+
+      for (let i = 0; i < songIds.length; i += FILE_IO_CONCURRENCY) {
+        if (signal?.aborted) {
+          break;
+        }
+
+        const chunk = songIds.slice(i, i + FILE_IO_CONCURRENCY);
+        const chunkResults = await Promise.all(
+          chunk.map(async (songId) => {
+            if (signal?.aborted) {
+              return { songId, skipped: true, error: null };
+            }
+
+            const info = pathMap.get(songId);
+            try {
+              if (info?.localPath) {
+                await FileSystem.deleteAsync(info.localPath, {
+                  idempotent: true,
+                });
+              }
+              if (info?.localImagePath) {
+                await FileSystem.deleteAsync(info.localImagePath, {
+                  idempotent: true,
+                }).catch(() => {});
+              }
+              return { songId, skipped: false, error: null };
+            } catch (err) {
+              return { songId, skipped: false, error: err };
+            }
+          }),
+        );
+
+        for (const res of chunkResults) {
+          if (res.skipped) {
+            continue;
+          }
+          completedCount++;
+          if (res.error === null) {
+            clearedIds.push(res.songId);
+          } else {
+            failedCount++;
+            if (firstError === null) {
+              firstError = res.error;
+            }
+          }
+        }
+
+        onProgress?.(completedCount, songIds.length);
+      }
+
+      if (clearedIds.length > 0) {
+        await clearLocalPaths(clearedIds);
+      }
+
+      if (signal?.aborted) {
+        return {
+          success: false,
+          cancelled: true,
+          deletedCount: clearedIds.length,
+          failedCount,
+          error: "Delete cancelled",
+        };
+      }
+
+      if (failedCount > 0) {
+        return {
+          success: false,
+          deletedCount: clearedIds.length,
+          failedCount,
+          error: getErrorMessage(firstError),
+        };
+      }
+
+      return {
+        success: true,
+        deletedCount: clearedIds.length,
+        failedCount: 0,
+      };
+    } catch (error) {
+      console.error("Error batch deleting songs:", error);
+      return {
+        success: false,
+        deletedCount: 0,
+        failedCount: songIds.length,
         error: getErrorMessage(error),
       };
     }
@@ -392,11 +790,105 @@ export class OfflineStorageService {
   }
 
   /**
-   * すべてのダウンロード済み曲を削除
+   * `downloads/` および `downloads/images/` 配下の孤立ファイル（DB 未登録の残留ファイル・`.tmp`）を清掃する。
+   * `inFlightDownloads` でダウンロード進行中のファイルは保護対象として誤削除を防ぐ。
+   */
+  async cleanupOrphanedFiles(): Promise<{ deletedCount: number }> {
+    if (typeof FileSystem.readDirectoryAsync !== "function") {
+      return { deletedCount: 0 };
+    }
+
+    try {
+      const dbFiles = await getDownloadedFiles();
+      const protectedPaths = new Set<string>();
+
+      for (const file of dbFiles) {
+        if (file.songPath) {
+          protectedPaths.add(file.songPath);
+        }
+        if (file.imagePath) {
+          protectedPaths.add(file.imagePath);
+        }
+      }
+
+      // ダウンロード進行中の曲ファイル・一時ファイル・アートワークは必ず保護する
+      for (const inFlightSongId of this.inFlightDownloads.keys()) {
+        const sanitizedId = sanitizeSongId(inFlightSongId);
+        const audioPath = `${this.DOWNLOAD_DIR}${sanitizedId}.mp3`;
+        const imagePath = `${this.IMAGES_DIR}${sanitizedId}_artwork.jpg`;
+        protectedPaths.add(audioPath);
+        protectedPaths.add(`${audioPath}.tmp`);
+        protectedPaths.add(imagePath);
+        protectedPaths.add(`${imagePath}.tmp`);
+      }
+
+      const [downloadEntries, imageEntries] = await Promise.all([
+        FileSystem.readDirectoryAsync(this.DOWNLOAD_DIR).catch(
+          () => [] as string[],
+        ),
+        FileSystem.readDirectoryAsync(this.IMAGES_DIR).catch(
+          () => [] as string[],
+        ),
+      ]);
+
+      const orphanPaths: string[] = [];
+
+      for (const entry of downloadEntries) {
+        if (entry === "images") {
+          continue;
+        }
+        const fullPath = `${this.DOWNLOAD_DIR}${entry}`;
+        if (!protectedPaths.has(fullPath)) {
+          orphanPaths.push(fullPath);
+        }
+      }
+
+      for (const entry of imageEntries) {
+        const fullPath = `${this.IMAGES_DIR}${entry}`;
+        if (!protectedPaths.has(fullPath)) {
+          orphanPaths.push(fullPath);
+        }
+      }
+
+      if (orphanPaths.length === 0) {
+        return { deletedCount: 0 };
+      }
+
+      const deletedFlags = await runInChunks(orphanPaths, async (path) => {
+        try {
+          await FileSystem.deleteAsync(path, { idempotent: true });
+          return true;
+        } catch (err) {
+          console.error(`Error deleting orphaned file: ${path}`, err);
+          return false;
+        }
+      });
+
+      return {
+        deletedCount: deletedFlags.filter(Boolean).length,
+      };
+    } catch (error) {
+      console.error("Error cleaning up orphaned files:", error);
+      return { deletedCount: 0 };
+    }
+  }
+
+  /**
+   * すべてのダウンロード済み曲を削除し、実ディレクトリ内の孤立ファイル・`.tmp` も清掃する
    * @returns 削除結果
    */
   async clearAllDownloads(): Promise<{ success: boolean; error?: string }> {
     try {
+      // 進行中のダウンロードがある場合は先に中断・完了待機して、全削除後の DB 再登録を防ぐ
+      if (this.inFlightDownloads.size > 0) {
+        const activeEntries = Array.from(this.inFlightDownloads.values());
+        for (const entry of activeEntries) {
+          entry.cancelling = true;
+          entry.controller.abort();
+        }
+        await Promise.allSettled(activeEntries.map((entry) => entry.promise));
+      }
+
       const files = await getDownloadedFiles();
 
       // 曲本体の削除に失敗したものは DB をクリアせず、次回に再試行できるようにする
@@ -429,6 +921,9 @@ export class OfflineStorageService {
           error: getErrorMessage(failure.error),
         };
       }
+
+      // DB 未登録の孤立ファイル・途中クラッシュ由来の .tmp も実ディレクトリから清掃
+      await this.cleanupOrphanedFiles();
 
       return { success: true };
     } catch (error) {

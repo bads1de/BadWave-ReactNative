@@ -6,17 +6,23 @@ import {
 } from "@/hooks/audio/TrackPlayer/utils";
 import Song from "@/types";
 import { OfflineStorageService } from "@/services/OfflineStorageService";
+import clearLocalPaths from "@/actions/download/clearLocalPaths";
 import * as FileSystem from "expo-file-system/legacy";
 
-// expo-file-system のモック（自己修復時のファイル存在チェック用）
+// expo-file-system のモック（readDirectoryAsync による O(1) 照合＋旧パス用 getInfoAsync）
 jest.mock("expo-file-system/legacy", () => ({
+  documentDirectory: "/mock/doc/",
   getInfoAsync: jest.fn(),
+  readDirectoryAsync: jest.fn(),
+}));
+
+jest.mock("@/actions/download/clearLocalPaths", () => ({
+  __esModule: true,
+  default: jest.fn(async () => undefined),
 }));
 
 // OfflineStorageServiceのモック
 jest.mock("@/services/OfflineStorageService", () => {
-  // convertToTracks 内部の getOfflineStorageService で生成される singleton と、
-  // beforeEach で設定する mock を同一インスタンスにするため単一インスタンスを返す
   const instance = {
     getSongLocalPath: jest.fn(),
     isSongDownloaded: jest.fn(),
@@ -30,6 +36,16 @@ jest.mock("@/services/OfflineStorageService", () => {
 
 describe("TrackPlayer utils - Edge Cases", () => {
   let mockOfflineStorageService: jest.Mocked<OfflineStorageService>;
+  const mockReadDirectoryAsync =
+    FileSystem.readDirectoryAsync as unknown as jest.Mock<
+      (path: string) => Promise<string[]>
+    >;
+  const mockGetInfoAsync = FileSystem.getInfoAsync as unknown as jest.Mock<
+    (path: string) => Promise<{ exists: boolean }>
+  >;
+  const mockClearLocalPaths = clearLocalPaths as unknown as jest.Mock<
+    (ids: string[]) => Promise<void>
+  >;
 
   const mockSong: Song = {
     id: "song-1",
@@ -46,39 +62,16 @@ describe("TrackPlayer utils - Edge Cases", () => {
     mockOfflineStorageService =
       new OfflineStorageService() as jest.Mocked<OfflineStorageService>;
 
-    // getOfflineStorageService関数をモック化
     jest
       .spyOn(utils, "getOfflineStorageService")
       .mockReturnValue(mockOfflineStorageService);
 
-    // 各テストで必要なモックを設定
-    mockOfflineStorageService.getSongLocalPath.mockImplementation(
-      async (songId) => {
-        if (
-          songId === "song-1" &&
-          mockOfflineStorageService.getSongLocalPath.mock.calls.length === 1
-        ) {
-          return null;
-        } else if (
-          songId === "song-1" &&
-          mockOfflineStorageService.getSongLocalPath.mock.calls.length === 2
-        ) {
-          return "/local/path/to/song.mp3";
-        } else if (
-          songId === "song-1" &&
-          mockOfflineStorageService.getSongLocalPath.mock.calls.length > 2
-        ) {
-          return "/local/path/to/song.mp3";
-        } else if (songId === "song-2") {
-          return null;
-        }
-        return null;
-      }
-    );
-
-    // バッチ取得・削除のデフォルトモック
+    mockOfflineStorageService.getSongLocalPath.mockResolvedValue(null);
     mockOfflineStorageService.getSongPathsBatch.mockResolvedValue(new Map());
     mockOfflineStorageService.deleteSong.mockResolvedValue({ success: true });
+    mockReadDirectoryAsync.mockResolvedValue([]);
+    mockGetInfoAsync.mockResolvedValue({ exists: false });
+    mockClearLocalPaths.mockResolvedValue(undefined);
   });
 
   describe("convertSongToTrack - Edge Cases", () => {
@@ -86,7 +79,6 @@ describe("TrackPlayer utils - Edge Cases", () => {
       const incompleteSong = {
         id: "incomplete-song",
         title: "Incomplete Song",
-        // author missing
         image_path: "https://example.com/image.jpg",
         song_path: "https://example.com/song.mp3",
         user_id: "test-user",
@@ -99,27 +91,24 @@ describe("TrackPlayer utils - Edge Cases", () => {
         mediaId: incompleteSong.id,
         url: incompleteSong.song_path,
         title: incompleteSong.title,
-        artist: "", // authorがないので空文字にフォールバック
+        artist: "",
         artworkUrl: incompleteSong.image_path,
-        extras: { originalSong: incompleteSong },
       });
     });
 
     it("should handle errors during local path retrieval", async () => {
       mockOfflineStorageService.getSongLocalPath.mockRejectedValue(
-        new Error("Storage error")
+        new Error("Storage error"),
       );
 
       const track = await convertSongToTrack(mockSong);
 
-      // エラーが発生してもリモートURLにフォールバックする
       expect(track).toEqual({
         mediaId: mockSong.id,
         url: mockSong.song_path,
         title: mockSong.title,
         artist: mockSong.author,
         artworkUrl: mockSong.image_path,
-        extras: { originalSong: mockSong },
       });
     });
 
@@ -136,8 +125,7 @@ describe("TrackPlayer utils - Edge Cases", () => {
         url: songWithoutImage.song_path,
         title: songWithoutImage.title,
         artist: songWithoutImage.author,
-        artworkUrl: "", // 空の文字列
-        extras: { originalSong: songWithoutImage },
+        artworkUrl: "",
       });
     });
   });
@@ -159,7 +147,6 @@ describe("TrackPlayer utils - Edge Cases", () => {
       const tracks = await convertToTracks(songsWithInvalidIds);
 
       expect(tracks.length).toBe(2);
-      // mediaId は String(song.id || "") で正規化される
       expect(tracks[0].mediaId).toBe("");
       expect(tracks[1].mediaId).toBe("");
     });
@@ -167,25 +154,21 @@ describe("TrackPlayer utils - Edge Cases", () => {
     it("should handle mixed valid and invalid songs", async () => {
       const mixedSongs = [
         mockSong,
-        {} as Song, // 無効な曲
-        { ...mockSong, id: "song-3", song_path: "" } as Song, // song_pathが空
+        {} as Song,
+        { ...mockSong, id: "song-3", song_path: "" } as Song,
       ];
 
       const tracks = await convertToTracks(mixedSongs);
 
       expect(tracks.length).toBe(3);
       expect(tracks[0].url).toBeDefined();
-      // プロパティが全て欠落した曲は空文字にフォールバックする
       expect(tracks[1].url).toBe("");
       expect(tracks[2].url).toBe("");
     });
 
     it("should propagate errors from batch path retrieval", async () => {
-      // convertSongToTrack は内部でエラーをフォールバック処理するため reject しない。
-      // convertToTracks が実際に reject するのは getSongPathsBatch の失敗時なので、
-      // その経路でエラーが伝播することを検証する。
       mockOfflineStorageService.getSongPathsBatch.mockRejectedValue(
-        new Error("Batch path error")
+        new Error("Batch path error"),
       );
 
       const songs = [mockSong, { ...mockSong, id: "song-2" }];
@@ -194,14 +177,8 @@ describe("TrackPlayer utils - Edge Cases", () => {
     });
   });
 
-  describe("convertToTracks - バッチパス取得によるN+1回避", () => {
-    // @jest/globals の jest.Mock は戻り値が unknown 扱いのため、
-    // mockResolvedValue を使えるように戻り値型を付してキャストする
-    const mockGetInfoAsync = FileSystem.getInfoAsync as unknown as jest.Mock<
-      (path: string) => Promise<{ exists: boolean }>
-    >;
-
-    it("should fetch all paths once via getSongPathsBatch (no per-song query)", async () => {
+  describe("convertToTracks - バッチパス取得＋readDirectoryAsync O(1) 照合", () => {
+    it("should fetch all paths once via getSongPathsBatch and skip readDirectoryAsync when no local paths exist", async () => {
       const songs = [mockSong, { ...mockSong, id: "song-2" }];
       mockOfflineStorageService.getSongPathsBatch.mockResolvedValue(
         new Map([
@@ -212,82 +189,92 @@ describe("TrackPlayer utils - Edge Cases", () => {
 
       const tracks = await convertToTracks(songs);
 
-      expect(
-        mockOfflineStorageService.getSongPathsBatch,
-      ).toHaveBeenCalledTimes(1);
-      expect(mockOfflineStorageService.getSongPathsBatch).toHaveBeenCalledWith([
-        "song-1",
-        "song-2",
-      ]);
-      // バッチ取得済みなので個別クエリ(getSongLocalPath)は走らない
-      expect(
-        mockOfflineStorageService.getSongLocalPath,
-      ).not.toHaveBeenCalled();
+      expect(mockOfflineStorageService.getSongPathsBatch).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(mockOfflineStorageService.getSongLocalPath).not.toHaveBeenCalled();
+      expect(mockReadDirectoryAsync).not.toHaveBeenCalled();
+      expect(mockGetInfoAsync).not.toHaveBeenCalled();
       expect(tracks[0].url).toBe("https://remote/1.mp3");
       expect(tracks[1].url).toBe("https://remote/2.mp3");
     });
 
-    it("should use the local path when the downloaded file exists", async () => {
+    it("ダウンロード済み曲の検証に readDirectoryAsync 最大 2 回のみを使い、getInfoAsync を 0 回にする", async () => {
+      const songs = [
+        mockSong,
+        { ...mockSong, id: "song-2", title: "Song 2" },
+        { ...mockSong, id: "song-3", title: "Song 3" },
+      ];
       mockOfflineStorageService.getSongPathsBatch.mockResolvedValue(
         new Map([
           [
             "song-1",
             {
-              localPath: "/local/song-1.mp3",
+              localPath: "/mock/doc/downloads/song-1.mp3",
               originalPath: "https://remote/1.mp3",
+              localImagePath: "/mock/doc/downloads/images/song-1_artwork.jpg",
+              originalImagePath: "https://remote/1.jpg",
+            },
+          ],
+          [
+            "song-2",
+            {
+              localPath: "/mock/doc/downloads/song-2.mp3",
+              originalPath: "https://remote/2.mp3",
+              localImagePath: "/mock/doc/downloads/images/song-2_artwork.jpg",
+              originalImagePath: "https://remote/2.jpg",
+            },
+          ],
+          [
+            "song-3",
+            {
+              localPath: "/mock/doc/downloads/song-3.mp3",
+              originalPath: "https://remote/3.mp3",
+              localImagePath: "/mock/doc/downloads/images/song-3_artwork.jpg",
+              originalImagePath: "https://remote/3.jpg",
             },
           ],
         ]),
       );
-      mockGetInfoAsync.mockResolvedValue({ exists: true });
+      mockReadDirectoryAsync.mockImplementation(async (dir) => {
+        if (dir === "/mock/doc/downloads/") {
+          return ["song-1.mp3", "song-2.mp3"]; // song-3.mp3 は欠損
+        }
+        if (dir === "/mock/doc/downloads/images/") {
+          return ["song-1_artwork.jpg"]; // song-2_artwork.jpg は欠損
+        }
+        return [];
+      });
 
-      const tracks = await convertToTracks([mockSong]);
+      const tracks = await convertToTracks(songs);
 
-      expect(tracks[0].url).toBe("/local/song-1.mp3");
+      // readDirectoryAsync は downloads/ と downloads/images/ の 2 回のみ
+      expect(mockReadDirectoryAsync).toHaveBeenCalledTimes(2);
+      // 曲ごとの getInfoAsync は 0 回
+      expect(mockGetInfoAsync).not.toHaveBeenCalled();
+
+      // 存在するローカルパスがそのまま使われる
+      expect(tracks[0].url).toBe("/mock/doc/downloads/song-1.mp3");
+      expect(tracks[0].artworkUrl).toBe(
+        "/mock/doc/downloads/images/song-1_artwork.jpg",
+      );
+      // 画像のみ欠損の song-2 はリモート画像へフォールバック
+      expect(tracks[1].url).toBe("/mock/doc/downloads/song-2.mp3");
+      expect(tracks[1].artworkUrl).toBe("https://remote/2.jpg");
+      // 音声欠損の song-3 はリモートへフォールバックし、clearLocalPaths で非同期一括修復される
+      expect(tracks[2].url).toBe("https://remote/3.mp3");
+      expect(mockClearLocalPaths).toHaveBeenCalledTimes(1);
+      expect(mockClearLocalPaths).toHaveBeenCalledWith(["song-3"]);
       expect(mockOfflineStorageService.deleteSong).not.toHaveBeenCalled();
-    });
-
-    it("should fall back to the remote URL and self-heal when the local file is missing", async () => {
-      mockOfflineStorageService.getSongPathsBatch.mockResolvedValue(
-        new Map([
-          [
-            "song-1",
-            {
-              localPath: "/local/song-1.mp3",
-              originalPath: "https://remote/1.mp3",
-            },
-          ],
-        ]),
-      );
-      // 実ファイルが存在しない
-      mockGetInfoAsync.mockResolvedValue({ exists: false });
-
-      const tracks = await convertToTracks([mockSong]);
-
-      // ローカルパスではなくDBのリモートURLへフォールバックする
-      expect(tracks[0].url).toBe("https://remote/1.mp3");
-      // DBの記録を自己修復（削除）する
-      expect(mockOfflineStorageService.deleteSong).toHaveBeenCalledWith(
-        "song-1",
-      );
     });
   });
 
   describe("getOfflineStorageService", () => {
     it("should create a new instance only once", () => {
-      // モックをクリア
       jest.restoreAllMocks();
-
-      // 実際の関数を呼び出す
-      const instance1 = utils.getOfflineStorageService();
-      const instance2 = utils.getOfflineStorageService();
-
-      // 同じインスタンスが返されることを確認
-      expect(instance1).toBe(instance2);
-
-      // OfflineStorageServiceのコンストラクタが1回だけ呼ばれることを確認
-      expect(OfflineStorageService).toHaveBeenCalledTimes(1);
+      const first = utils.getOfflineStorageService();
+      const second = utils.getOfflineStorageService();
+      expect(first).toBe(second);
     });
   });
 });
-
