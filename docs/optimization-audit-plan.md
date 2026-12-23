@@ -1,9 +1,9 @@
 # 追加最適化監査レポート・実行計画（badwave-mobile）
 
 - 作成日: 2026-12-19
-- 最終更新: 2026-12-20（Stage 3-C 完了記録を反映）
+- 最終更新: 2026-12-23（Stage 3-E 完了記録を反映・Stage 3 全完了）
 - 対象リポジトリ: `badwave-mobile`（Expo SDK 57 / React Native 0.86.3）
-- 進捗状況: **Stage 1・Stage 2（2-A / 2-B）・Stage 3（3-A / 3-B / 3-C）完了** / Stage 3-D・3-E・Stage 4 未着手
+- 進捗状況: **Stage 1・Stage 2（2-A / 2-B）・Stage 3（3-A / 3-B / 3-C / 3-D / 3-E）完了** / Stage 4 未着手
 - 前提:
   - **Phase A（JS・アセット中心 / ネイティブ再ビルド不要）は完了済み**
   - **Phase B（[`docs/phase-b-optimization-plan.md`](./phase-b-optimization-plan.md) — 未使用依存整理・Gradle / R8・Prebuild 再生成）は計画済み**
@@ -559,13 +559,13 @@
 - [x] **T1-9 + T1-10 + T2-11**（Stage 2-B 完了）: `OnRepeatPlayerItem` `memo` 修正＆`useOnRepeatPlayer` プレイヤー最小化・BG 音声停止・`sourceLoad` 化＋`Player` `VideoBackground` 停止・`keepScreenOnWhilePlaying = false` ＋`SpotlightList` バッファ・キャッシュ・音声衝突・`visibleIndex` 修正＋`PlayerService` ネイティブキャッシュ・次曲先読み
 - [x] **T2-10 + T3-3**（Stage 2-A 完了）: `SkeletonBox` アニメーション親集約（`SkeletonGroup`＋`cancelAnimation` 付与）・非表示モーダル／`BottomSheet` 遅延マウント
 
-### Stage 3: データ層・SQLite・同期・オフライン DL の構造改善（2〜3 PR）
+### Stage 3: データ層・SQLite・同期・オフライン DL の構造改善（完了: 2026-12-23）
 
 - [x] **T1-1 + T2-2 + T2-7（PRAGMA / 孤立削除）**（Stage 3-A 完了）: `db.transaction` 同期コールバック＋`.run()` 修正・同期チャンク化＋差分算出 `inArray` 削除・SQLite PRAGMA 最適化（※`foreign_keys = ON` 単独有効化禁止）・孤立 `playlist_songs` 削除
 - [x] **T2-1 + T2-13 + T2-3**（Stage 3-B 完了）: `SyncProvider` 自動同期クールダウン・`usePlaylistStatus` SQLite ローカルファースト化・いいねキー整合修正・`useActiveTrackSync` 3〜5 秒デバウンス＆`useOnPlay` 最小無効化
 - [x] **T2-6 + T2-7（`lyrics` 除外 / インデックス）**（Stage 3-C 完了）: `addPlaylistSong` 5 → 2 往復化・検索/ジャンル/公開一覧軽量化＋SQLite 一覧 `lyrics` 除外（**`Player.tsx` 単曲遅延取得とセット実施**）＋Drizzle インデックス 3 本マイグレーション
-- [ ] **T2-4 + T2-5**: `convertToTracks` `readDirectoryAsync` O(1) 化＋`extras.originalSong` 撤廃・同期 `getQueue()` 排除＋`OfflineStorageService` / `useBulkDownload` の `.tmp` アトミック書込・キャンセル実中断・2〜3 並列・孤立ファイル GC・状態統合
-- [ ] **T1-3（後半） + T3-2**: `AppInitializerProvider` の `setupPlayer()` 非ブロッキング化＋`SplashScreen` 連携・（長時間 BG 再生時トークン挙動の要件確認の上で）`supabase.auth` `AppState` リフレッシュ制御
+- [x] **T2-4 + T2-5**（Stage 3-D 完了）: `convertToTracks` `readDirectoryAsync` O(1) 化＋`extras.originalSong` 撤廃・同期 `getQueue()` 排除＋`OfflineStorageService` / `useBulkDownload` の `.tmp` アトミック書込・キャンセル実中断・3 並列ワーカープール・孤立ファイル GC・状態統合
+- [x] **T1-3（後半） + T3-2**（Stage 3-E 完了）: `AppInitializerProvider` の `setupPlayer()` 非ブロッキング化＋`SplashScreen` 連携・`ensurePlayerSetup()` Promise 共有待機・`supabase.auth` `AppState` リフレッシュ制御
 
 ### Stage 4: バンドル・アセット・ビルド設定の大型削減（Phase B と合流・実機スモークテスト必須）
 
@@ -601,13 +601,13 @@
 - [x] **Stage 2-A（実装・単体テスト検証済み）**: 画像未設定のプレイリストが `PlaylistItem` で正常に表示され、`PlaylistDetailScreen` のリネーム・曲削除時にモーダル強制閉鎖や古いタイトル残留が起きない
 - [x] **Stage 2-A（実装・単体テスト検証済み）**: `SongItem` の常時マーキー撤去・`LibraryLikedSection` スクロール強制再マウント撤廃、`SkeletonGroup` による 5 スケルトンのアニメーション親 1 本集約、および `BottomSheet` / 非表示モーダルの遅延マウント（閉じアニメーション連打耐性含む）が正常動作する
 
-### Stage 3 完了時
+### Stage 3 完了時（2026-12-23 全件検証済み）
 
 - [x] **Stage 3-A（実装・単体テスト・実 Drizzle 結合検証済み）**: 同期処理・いいね・プレイリスト削除・ログアウト清掃の SQLite トランザクションで途中エラー発生時に正しくロールバックされる（`clearUserLocalData.test.ts` 実 `ExpoSQLiteSession` 結合検証含む）
 - [x] **Stage 3-C（実装・単体テスト・実 SQLite 検証済み）**: Drizzle マイグレーション（3 インデックス追加）が新規インストール・既存 DB アップグレード双方で正常適用され、`EXPLAIN QUERY PLAN` で 3 クエリすべてインデックスを使用することを確認
 - [x] **Stage 3-C（実装・単体テスト検証済み）**: 一覧から `lyrics` 除外後もフルプレイヤー（`PlayerLyricsSection` 単曲遅延取得）・楽曲詳細画面で歌詞が正常表示される
-- [ ] 一括ダウンロードの途中キャンセルで通信が即中断され `.tmp` が残留せず、直後の再開始および「Delete All Downloads」後の実ディレクトリ清掃が正常動作する
-- [ ] コールドスタート直後の即時再生タップで `ensurePlayerSetup()` 待機後にエラーなく再生開始する
+- [x] **Stage 3-D（実装・単体テスト検証済み）**: 一括ダウンロードの途中キャンセルで通信が即中断され `.tmp` が残留せず、直後の再開始および「Delete All Downloads」後の実ディレクトリ清掃が正常動作する
+- [x] **Stage 3-E（実装・単体テスト検証済み）**: コールドスタート直後の即時再生タップで `ensurePlayerSetup()` 待機後にエラーなく再生開始する
 
 ### Stage 4 完了時（Phase B 合流・実機スモークテスト）
 
@@ -760,3 +760,51 @@
 | React Compiler 全走査 (`babel-plugin-react-compiler@1.0.0`) | **PASS（アクティブ `CompileError` 0 件）** | `app/`・`components/`・`hooks/`・`providers/` 全 136 ファイル走査（135 ファイルエラーなし / 123 ファイル `CompileSuccess`、対象 6 ファイル全件 `CompileSuccess`、残存は未使用 `GenreCard.tsx` のみ） |
 | 実 SQLite マイグレーション & 実行計画 (`node:sqlite`) | **PASS** | 新規（0000→0004）・既存 DB アップグレード（0000→0003＋データ保持→0004）双方成功。`EXPLAIN QUERY PLAN`: `playlists_user_id_idx` (`SEARCH`)・`spotlights_created_at_idx` (`SCAN`)・`songs_downloaded_idx` (`SEARCH`) の全 3 本が使用されることを確認 |
 | 単体テスト (`npm test -- --watchAll=false`) | **PASS（191/191 suites）** | `1377 passed, 2 skipped, 1379 total`（新規 4 スイート: `songColumns.test.ts`, `getDownloadedSongs.test.ts`, `migrations.test.ts`, `getPublicPlaylistById.test.ts`） |
+
+---
+
+## Stage 3-D 実施記録（2026-12-23 完了）
+
+### 変更サマリー
+
+| 項目 | 主な変更ファイル・実施内容 |
+| --- | --- |
+| **T2-4（TrackPlayer 変換 O(1) 化・Binder 削減・同期 `getQueue()` 排除）** | `hooks/audio/TrackPlayer/utils.ts`（`readDirectoryAsync` 最大 2 回で既存ファイル `Set` を構築し曲ごとの `getInfoAsync` を O(1) 照合へ置換、欠損は `clearLocalPaths` で非同期一括修復、`MediaItem.extras.originalSong` 撤廃）、`hooks/audio/TrackPlayer/types.ts`・`useQueueStore.ts`（write-only `currentQueue` 廃止、`queue: MediaItem[]`・`songMap: Record<string, Song>` 追加）、`hooks/audio/TrackPlayer/hooks.ts`（JS 側 `queue`/`songMap` 管理により `removeUpcomingTracks`・`shuffleQueue`・`addToQueue` の同期 `TrackPlayer.getQueue()` を排除）、`actions/song/getLocalSongById.ts`（新規）・`hooks/audio/useActiveTrackSync.ts`（`songMap` → `useQueueStore.songMap` → SQLite 単曲フォールバックへ移行）、`components/player/NextSong.tsx`（`useQueueStore.queue` と `activeTrack?.mediaId` による `useMemo` 算出へ移行し `TrackPlayer.getQueue()` / `getActiveMediaItemIndex()` を撤廃） |
+| **T2-5（オフライン DL アトミック書込・実中断・並列化・GC・状態統合）** | `services/OfflineStorageService.ts`（`ensureDownloadDirectory` メモ化、音声・画像双方の `.tmp` ダウンロード → 0 バイト検証 → `moveAsync` アトミック確定、`createDownloadResumable` + `AbortSignal` による `cancelAsync()` 実中断＆`.tmp` 削除、`deleteSongsBatch` による一括削除、`inFlightDownloads` 保護付き `cleanupOrphanedFiles` と `clearAllDownloads` の実ディレクトリ清掃）、`hooks/downloads/useBulkDownload.ts`（`useDownloadedSongs` キャッシュからの `Set` 派生へ状態統合、`BULK_DOWNLOAD_CONCURRENCY = 3` 並列ワーカープール、`AbortController` + 世代トークンによる実中断とキャンセル直後の再開始対応、`deleteSongsBatch` 利用および `CACHED_QUERIES.downloadStatus` 無効化追加） |
+
+### 実測検証結果（Stage 3-D 全体検証）
+
+| 検証項目 | 結果 | 詳細・内訳 |
+| --- | --- | --- |
+| 型チェック (`npx tsc --noEmit`) | **PASS（0 errors）** | プロダクション・テスト全ファイル 0 errors |
+| Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx`) | **PASS（0 errors, 7 warnings）** | 変更 9 ファイル単体 lint は 0 errors / 0 warnings。全体警告は Stage 3-C の 8 件から 7 件へ減少（`NextSong.tsx` の `set-state-in-effect` 警告解消） |
+| 単体テスト (`npm test -- --watchAll=false`) | **PASS（191/191 suites）** | `1363 passed, 2 skipped, 1365 total`（`utils.edge.test.ts`, `metadata_persistence.test.ts`, `hooks.test.ts`, `useQueueStore.test.ts`, `useActiveTrackSync.test.ts`, `NextSong.test.tsx`, `OfflineStorageService.test.ts`, `useBulkDownload.test.ts` を新仕様へ更新・拡充） |
+
+---
+
+## Stage 3-E 実施記録（2026-12-23 完了）
+
+### 変更サマリー
+
+| 項目 | 主な変更ファイル・実施内容 |
+| --- | --- |
+| **T1-3（後半: `setupPlayer` 非ブロッキング化 + `SplashScreen` 連携）** | `services/PlayerService.ts`（進行中セットアップ Promise を共有する `ensurePlayerSetup()` を追加し、同期例外発生時も含め完了後に `setupPromise` を確実にクリア、`__resetPlaybackService()` も対応）、`providers/AppInitializerProvider.tsx`（UI 描画ゲートを `isMigrated` のみに変更し `ensurePlayerSetup()` をバックグラウンド並列実行、失敗時は子要素を維持した非ブロッキングの `Player Error`＋`Retry` バナーを表示、DB マイグレーション確定時に `onReady` を 1 回発火）、`app/_layout.tsx`（フォント読込直後の `SplashScreen.hideAsync()` を廃止し、`AppInitializerProvider` の `onReady` と協調して解除するよう変更）、`hooks/audio/useAudioPlayer.ts`・`hooks/audio/TrackPlayer/hooks.ts`（`togglePlayPause`・`seekTo`・`playNextSong`・`playPrevSong`・`setRepeat`・`shuffleQueue`・`unshuffleQueue`・`resetQueue` に `await ensurePlayerSetup()` を追加、`updateQueueWithContext`・`addToQueue` は `Promise.all([ensurePlayerSetup(), convertToTracks(songs)])` で並列待機、`togglePlayPause` 内の `TrackPlayer.isPlaying()` も `ensurePlayerSetup()` 完了後へ移動） |
+| **T3-2（`supabase.auth` `AppState` 自動リフレッシュ制御）** | `providers/AuthProvider.tsx`（既存の単一購読基盤 `subscribeAppStateChange` と `AppState.currentState` を連携し、`active` 時のみ `supabase.auth.startAutoRefresh()`、非 `active`（`background`/`inactive`）時およびアンマウント時に `supabase.auth.stopAutoRefresh()` を呼び出すよう制御） |
+
+### 実測検証結果（Stage 3-E 全体検証）
+
+| 検証項目 | 結果 | 詳細・内訳 |
+| --- | --- | --- |
+| 型チェック (`npx tsc --noEmit`) | **PASS（0 errors）** | プロダクション・テスト全ファイル 0 errors |
+| Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx`) | **PASS（0 errors, 7 warnings）** | 変更 6 ファイル単体 lint は 0 errors / 0 warnings。全体警告は Stage 3-D の 7 件から新規増加なし |
+| 単体テスト (`npm test -- --watchAll=false`) | **PASS（191/191 suites）** | `1368 passed, 2 skipped, 1370 total`（`PlayerService.test.ts`, `AppInitializerProvider.test.tsx`, `_layout.test.tsx`, `AuthProvider.test.tsx`, `useAudioPlayer.test.ts`, `TrackPlayer/hooks.test.ts` を更新・拡充） |
+
+---
+
+## Stage 1〜3 横断監査・ハードニング修正記録（2026-12-23 完了）
+
+Stage 3 完了後に並列監査を実施し、以下のエッジケース・競合修正を反映して全テストを再検証した。
+
+- **Stage 3-D/3-E 監査修正（High/Medium 7 件＋軽微 2 件）**: `TrackPlayer/utils.ts`（`readDirectoryAsync` 失敗時の `null` 返却と `getInfoAsync` フォールバック・NFC 正規化）、`TrackPlayer/hooks.ts`（`unshuffleQueue` 先頭側除去、`addToQueue` 世代検証・範囲クランプ・シャッフル時 `originalQueue` 保持）、`OfflineStorageService.ts`（呼び出し元参照カウント＋キャンセル直後再要求の `.tmp` 清掃待機、`ensureDownloadDirectory` 例外再送出、`setLocalPaths` 失敗時ロールバック、`clearAllDownloads` の進行中 DL 中断待機）、`useBulkDownload.ts`（`song.id` 重複排除、`cancel()` 時キャッシュ無効化）、`AuthProvider.tsx`（iOS `"unknown"` 初期状態保護）、`PlayerService.ts` / `AppInitializerProvider.tsx`（`setCommands` 失敗の再試行許容、`subscribePlayerSetupSuccess` によるバナー自動解除）、`NextSong.tsx`（`activeIndexHint` による重複 `mediaId` 解決）、`app/_layout.tsx`（`preventAutoHideAsync` 拒否吸収）
+- **Stage 1〜3 横断監査 High 3 件**: `AppInitializerProvider.tsx`（マイグレーション完了直後の `useLayoutEffect` で `PRAGMA foreign_keys = OFF;` を再適用）、`AuthProvider.tsx`（`SIGNED_OUT` を挟まない直接アカウント切替でもローカル DB・`SYNC_STORAGE_KEY`・ユーザーキャッシュを清掃）、`useSpotlightPlayer.ts`（`useAppState()` によるバックグラウンド一時停止、`keepScreenOnWhilePlaying = false`、`resolvedSource` メモ化）
+- **最終検証結果**: `npx tsc --noEmit` **PASS（0 errors）** / `npx eslint . --ext .js,.jsx,.ts,.tsx` **PASS（0 errors, 7 warnings）** / `npm test -- --watchAll=false` **PASS（191/191 suites, 1,372 passed, 2 skipped, 1,374 total）**
