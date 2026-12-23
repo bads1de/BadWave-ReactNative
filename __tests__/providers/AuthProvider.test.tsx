@@ -1,5 +1,5 @@
 import React from "react";
-import { renderHook, waitFor, act } from "@testing-library/react";
+import { renderHook, waitFor, act } from "@testing-library/react-native";
 import { AppState, AppStateStatus } from "react-native";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

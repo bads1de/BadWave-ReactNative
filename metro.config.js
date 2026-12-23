@@ -4,7 +4,38 @@ const { getDefaultConfig } = require("expo/metro-config");
 /** @type {import('expo/metro-config').MetroConfig} */
 const config = getDefaultConfig(__dirname);
 
-config.resolver.sourceExts.push("mjs", "cjs", "sql");
+if (!config.resolver.sourceExts.includes("sql")) {
+  config.resolver.sourceExts.push("sql");
+}
+
+const existingBlockList = Array.isArray(config.resolver.blockList)
+  ? config.resolver.blockList
+  : config.resolver.blockList
+    ? [config.resolver.blockList]
+    : [];
+config.resolver.blockList = [
+  ...existingBlockList,
+  /[\\/](?:__tests__|__mocks__|docs|local_build)[\\/]/,
+];
+
+const defaultGetTransformOptions = config.transformer.getTransformOptions;
+config.transformer.getTransformOptions = async (
+  entryPoints,
+  options,
+  getDependenciesOf,
+) => {
+  const defaultOptions = defaultGetTransformOptions
+    ? await defaultGetTransformOptions(entryPoints, options, getDependenciesOf)
+    : {};
+  return {
+    ...defaultOptions,
+    transform: {
+      ...defaultOptions?.transform,
+      experimentalImportSupport: true,
+      inlineRequires: true,
+    },
+  };
+};
 
 const MATERIAL_SYMBOLS_STUB = path.resolve(
   __dirname,

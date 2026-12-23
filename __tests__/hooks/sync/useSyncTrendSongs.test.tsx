@@ -1,4 +1,4 @@
-import { renderHook, waitFor, act } from "@testing-library/react";
+import { renderHook, waitFor, act } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { useSyncTrendSongs } from "@/hooks/sync/useSyncTrendSongs";
@@ -84,6 +84,7 @@ describe("useSyncTrendSongs", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncedCount).toBe(2);
     });
 
     expect(supabase.from).toHaveBeenCalledWith("songs");
@@ -92,7 +93,6 @@ describe("useSyncTrendSongs", () => {
       key: "trend_week",
       itemIds: ["song-1", "song-2"],
     }));
-    expect(result.current.syncedCount).toBe(2);
   });
 
   it("should handle empty remote data", async () => {
@@ -183,11 +183,11 @@ describe("useSyncTrendSongs", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncedCount).toBe(1);
     });
 
     expect(supabase.from).toHaveBeenCalledTimes(2);
     expect(buildersOrderCallCounts).toEqual([1, 1]);
-    expect(result.current.syncedCount).toBe(1);
 
     warnSpy.mockRestore();
   });

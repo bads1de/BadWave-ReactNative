@@ -37,7 +37,12 @@
         }
       ],
       "expo-video",
-      "expo-sqlite",
+      [
+        "expo-sqlite",
+        {
+          "enableFTS": false
+        }
+      ],
       "expo-font",
       "expo-image",
       "expo-status-bar"

@@ -1,4 +1,4 @@
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act } from "@testing-library/react-native";
 import {
   useSearchHistoryStore,
   MAX_HISTORY_SIZE,

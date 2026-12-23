@@ -1,4 +1,4 @@
-import { renderHook, waitFor, act } from "@testing-library/react";
+import { renderHook, waitFor, act } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { useSyncSongs } from "@/hooks/sync/useSyncSongs";
@@ -112,13 +112,13 @@ describe("useSyncSongs", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncedCount).toBe(2);
     });
 
     expect(supabase.from).toHaveBeenCalledWith("songs");
     expect(db.insert).toHaveBeenCalledWith(songs);
     expect(mockValues).toHaveBeenCalledTimes(1);
     expect(mockRun).toHaveBeenCalledTimes(1);
-    expect(result.current.syncedCount).toBe(2);
   });
 
   it("120 曲を 50 件ずつ 3 チャンクに分割して Upsert する", async () => {
@@ -160,6 +160,7 @@ describe("useSyncSongs", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncedCount).toBe(120);
     });
 
     expect(db.insert).toHaveBeenCalledTimes(3);
@@ -168,7 +169,6 @@ describe("useSyncSongs", () => {
       mockValues.mock.calls.map((args: unknown[]) => (args[0] as unknown[]).length)
     ).toEqual([50, 50, 20]);
     expect(mockRun).toHaveBeenCalledTimes(3);
-    expect(result.current.syncedCount).toBe(120);
   });
 
   it("should handle supabase error", async () => {
@@ -192,9 +192,8 @@ describe("useSyncSongs", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncError).not.toBeNull();
+      expect(result.current.syncError?.message).toBe("Supabase error");
     });
-
-    expect(result.current.syncError).toBeDefined();
-    expect(result.current.syncError?.message).toBe("Supabase error");
   });
 });

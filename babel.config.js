@@ -8,7 +8,7 @@ module.exports = function (api) {
   }
 
   return {
-    presets: [["babel-preset-expo", { unstable_transformImportMeta: true }]],
+    presets: ["babel-preset-expo"],
     plugins,
     env: {
       production: {

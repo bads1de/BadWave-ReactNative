@@ -1,4 +1,4 @@
-import { renderHook, waitFor, act } from "@testing-library/react";
+import { renderHook, waitFor, act } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { inArray, notInArray } from "drizzle-orm";
@@ -186,6 +186,7 @@ describe("useSyncLikedSongs", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncedCount).toBe(2);
     });
 
     expect(db.transaction).toHaveBeenCalledTimes(1);
@@ -199,7 +200,6 @@ describe("useSyncLikedSongs", () => {
       "song-stale-1",
       "song-stale-2",
     ]);
-    expect(result.current.syncedCount).toBe(2);
   });
 
   it("ローカルに削除対象がない場合は delete を呼ばない", async () => {
@@ -247,6 +247,7 @@ describe("useSyncLikedSongs", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncedCount).toBe(total);
     });
 
     expect(mocks.mockInsert).toHaveBeenCalledTimes(3);
@@ -256,7 +257,6 @@ describe("useSyncLikedSongs", () => {
         (args[0] as unknown[]).length
       )
     ).toEqual([200, 200, 50]);
-    expect(result.current.syncedCount).toBe(total);
   });
 
   it("DELETE_ID_CHUNK_SIZE を超える削除対象IDをチャンク分割して inArray 削除する", async () => {
@@ -314,9 +314,9 @@ describe("useSyncLikedSongs", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncError).not.toBeNull();
     });
 
-    expect(result.current.syncError).toBeDefined();
     expect(db.transaction).not.toHaveBeenCalled();
   });
 
@@ -341,10 +341,10 @@ describe("useSyncLikedSongs", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncError).not.toBeNull();
+      expect((result.current.syncError as Error).message).toBe("DB Error");
     });
 
-    expect(result.current.syncError).toBeDefined();
-    expect((result.current.syncError as Error).message).toBe("DB Error");
     expect(mocks.mockDelete).not.toHaveBeenCalled();
   });
 

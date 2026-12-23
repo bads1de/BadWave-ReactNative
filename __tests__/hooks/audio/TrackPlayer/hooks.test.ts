@@ -1,5 +1,5 @@
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act } from "@testing-library/react-native";
 import TrackPlayer, { type MediaItem } from "@rntp/player";
 import {
   usePlayerState,
@@ -129,7 +129,7 @@ describe("TrackPlayer hooks", () => {
 
     it("曲が変更されたときにsongMapを更新する", () => {
       const { result, rerender } = renderHook(
-        ({ songs }) => usePlayerState({ songs }),
+        ({ songs }: { songs: Song[] }) => usePlayerState({ songs }),
         {
           initialProps: { songs: mockSongs },
         }

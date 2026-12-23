@@ -1,4 +1,4 @@
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act } from "@testing-library/react-native";
 import { useHeaderStore } from "@/hooks/stores/useHeaderStore";
 
 describe("useHeaderStore", () => {

@@ -224,7 +224,7 @@ jest.mock("expo-router/js-tabs", () => ({
 }));
 
 jest.mock("expo-router/react-navigation", () => {
-  const actualNav = jest.requireActual("@react-navigation/native");
+  const actualNav = jest.requireActual("expo-router/react-navigation");
   return {
     ...actualNav,
     useNavigation: () => ({

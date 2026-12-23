@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act } from "@testing-library/react-native";
 import { useQueueOperations } from "@/hooks/audio/TrackPlayer/hooks";
 import Song from "@/types";
 

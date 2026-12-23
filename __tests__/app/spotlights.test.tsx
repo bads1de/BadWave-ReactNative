@@ -61,7 +61,7 @@ jest.mock("expo-router", () => ({
 }));
 // SDK 56 以降、useIsFocused は expo-router/react-navigation 経由で参照する
 jest.mock("expo-router/react-navigation", () => ({
-  ...jest.requireActual("@react-navigation/native"),
+  ...jest.requireActual("expo-router/react-navigation"),
   useIsFocused: jest.fn(() => true),
 }));
 

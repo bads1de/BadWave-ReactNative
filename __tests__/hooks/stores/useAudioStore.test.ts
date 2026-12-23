@@ -1,4 +1,4 @@
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act } from "@testing-library/react-native";
 import { useAudioStore, useAudioActions } from "@/hooks/stores/useAudioStore";
 import { RepeatMode } from "@rntp/player";
 

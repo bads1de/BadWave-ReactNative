@@ -1,4 +1,4 @@
-import { renderHook, waitFor, act } from "@testing-library/react";
+import { renderHook, waitFor, act } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { inArray, notInArray } from "drizzle-orm";
@@ -278,6 +278,7 @@ describe("useSyncPlaylists", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncedCount).toBe(1);
     });
 
     expect(db.transaction).toHaveBeenCalledTimes(1);
@@ -287,7 +288,6 @@ describe("useSyncPlaylists", () => {
     expect(inArray).toHaveBeenCalledWith("playlistSongs.id", ["ps-removed"]);
     expect(mocks.deletedTables).toEqual([playlistSongsSchema]);
     expect(mocks.mockDeleteRun).toHaveBeenCalledTimes(1);
-    expect(result.current.syncedCount).toBe(1);
   });
 
   it("リモート曲 0 件の残存プレイリストでローカル既存曲をすべて削除する", async () => {
@@ -319,6 +319,7 @@ describe("useSyncPlaylists", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncedCount).toBe(1);
     });
 
     expect(mocks.insertedTables).toEqual([playlistsSchema]);
@@ -327,7 +328,6 @@ describe("useSyncPlaylists", () => {
       "ps-old-2",
     ]);
     expect(mocks.deletedTables).toEqual([playlistSongsSchema]);
-    expect(result.current.syncedCount).toBe(1);
   });
 
   it("削除されたプレイリストの孤立 playlist_songs と playlists の両方を削除する", async () => {
@@ -359,6 +359,7 @@ describe("useSyncPlaylists", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncedCount).toBe(1);
     });
 
     expect(mocks.deletedTables).toEqual([playlistSongsSchema, playlistsSchema]);
@@ -367,7 +368,6 @@ describe("useSyncPlaylists", () => {
     ]);
     expect(inArray).toHaveBeenCalledWith("playlists.id", ["pl-deleted"]);
     expect(mocks.mockDeleteRun).toHaveBeenCalledTimes(2);
-    expect(result.current.syncedCount).toBe(1);
   });
 
   it("playlists / playlist_songs がチャンクサイズを超える場合に分割 Upsert する", async () => {
@@ -405,6 +405,7 @@ describe("useSyncPlaylists", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncedCount).toBe(playlistCount);
     });
 
     expect(mocks.insertedTables).toEqual([
@@ -415,7 +416,6 @@ describe("useSyncPlaylists", () => {
     ]);
     expect(mocks.insertChunkSizes).toEqual([100, 1, 200, 1]);
     expect(mocks.mockInsertRun).toHaveBeenCalledTimes(4);
-    expect(result.current.syncedCount).toBe(playlistCount);
   });
 
   it("should handle supabase error for playlists", async () => {
@@ -438,9 +438,8 @@ describe("useSyncPlaylists", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncError).not.toBeNull();
     });
-
-    expect(result.current.syncError).toBeDefined();
   });
 
   it("トランザクション内の同期エラーで syncError が設定され後続削除が止まる", async () => {
@@ -472,12 +471,12 @@ describe("useSyncPlaylists", () => {
 
     await waitFor(() => {
       expect(result.current.isSyncing).toBe(false);
+      expect(result.current.syncError).not.toBeNull();
+      expect((result.current.syncError as Error).message).toBe(
+        "Playlist upsert failed"
+      );
     });
 
-    expect(result.current.syncError).toBeDefined();
-    expect((result.current.syncError as Error).message).toBe(
-      "Playlist upsert failed"
-    );
     expect(mocks.mockDelete).not.toHaveBeenCalled();
   });
 
