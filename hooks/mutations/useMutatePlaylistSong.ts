@@ -86,9 +86,13 @@ export function useMutatePlaylistSong(userId?: string) {
       validatePreconditions();
 
       // 追加処理は action に一本化し、Supabase / SQLite / 画像更新を揃える
-      await addPlaylistSong({ playlistId, userId: userId!, songId });
+      const result = await addPlaylistSong({
+        playlistId,
+        userId: userId!,
+        songId,
+      });
 
-      return { songId, playlistId };
+      return { songId, playlistId, imagePath: result?.imagePath ?? null };
     },
     // 楽観的更新（実 Song が渡された場合のみキャッシュに挿入）
     onMutate: async ({ playlistId, song }) => {
@@ -102,8 +106,23 @@ export function useMutatePlaylistSong(userId?: string) {
 
       return { previousSongs };
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: (data, variables) => {
       invalidateRelatedQueries(variables.playlistId, variables.songId);
+      if (data?.imagePath) {
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.playlistById(variables.playlistId),
+        });
+        queryClient.invalidateQueries({
+          queryKey: [CACHED_QUERIES.getPublicPlaylists, "list"],
+        });
+        queryClient.invalidateQueries({
+          queryKey: [
+            CACHED_QUERIES.getPublicPlaylists,
+            "detail",
+            variables.playlistId,
+          ],
+        });
+      }
     },
     onError: (error, variables, context) => {
       if (context?.previousSongs) {

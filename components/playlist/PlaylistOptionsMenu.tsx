@@ -40,7 +40,9 @@ export default function PlaylistOptionsMenu({
   const colors = useThemeStore((state) => state.colors);
   const { togglePublic, remove, rename } = useMutatePlaylist(session?.user.id);
 
-  const isOwner = session?.user.id === userId;
+  const isOwner = Boolean(
+    session?.user?.id && userId && session.user.id === userId,
+  );
 
   // 一括ダウンロード
   const {
@@ -174,6 +176,11 @@ export default function PlaylistOptionsMenu({
     startDelete();
   };
 
+  const handleCancelBulk = () => {
+    cancelBulk();
+    setShowBulkModal(false);
+  };
+
   return (
     <>
       <TouchableOpacity
@@ -209,7 +216,7 @@ export default function PlaylistOptionsMenu({
           mode={bulkMode}
           progress={bulkProgress}
           error={bulkError}
-          onCancel={cancelBulk}
+          onCancel={handleCancelBulk}
           isDownloading={isDownloading}
         />
       )}

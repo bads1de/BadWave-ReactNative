@@ -342,6 +342,88 @@ describe("TrackPlayer hooks", () => {
         expect(TrackPlayer.removeMediaItems).toHaveBeenCalledWith(2, 3);
         expect(TrackPlayer.removeMediaItems).toHaveBeenCalledWith(0, 1);
       });
+
+      it("重複 mediaId を含むキューでも activeIndex の 1 件のみを先頭に維持し他の重複曲を消さない", async () => {
+        const dupA1: MediaItem = { ...mockTracks[0], title: "Dup A1" };
+        const dupB: MediaItem = { ...mockTracks[1], title: "Dup B" };
+        const dupA2: MediaItem = { ...mockTracks[0], title: "Dup A2" };
+        const dupQueue = [dupA1, dupB, dupA2];
+
+        mockedTrackPlayer.getActiveMediaItem.mockReturnValue(dupA2);
+        mockedTrackPlayer.getQueue.mockReturnValue(dupQueue);
+        mockedTrackPlayer.getActiveMediaItemIndex.mockReturnValue(2);
+
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        await act(async () => {
+          const ok = await result.current.shuffleQueue();
+          expect(ok).toBe(true);
+        });
+
+        const state = result.current.getQueueState();
+        expect(state.queue).toHaveLength(3);
+        expect(state.queue[0]).toBe(dupA2);
+        expect(state.queue.filter((t) => t.mediaId === dupA1.mediaId)).toHaveLength(2);
+      });
+
+      it("activeIndex が null の場合はネイティブキューを破壊せず false を返す", async () => {
+        mockedTrackPlayer.getActiveMediaItem.mockReturnValue(mockTracks[0]);
+        mockedTrackPlayer.getQueue.mockReturnValue(mockTracks);
+        mockedTrackPlayer.getActiveMediaItemIndex.mockReturnValue(null);
+
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        await act(async () => {
+          const ok = await result.current.shuffleQueue();
+          expect(ok).toBe(false);
+        });
+
+        expect(TrackPlayer.removeMediaItems).not.toHaveBeenCalled();
+        expect(TrackPlayer.addMediaItems).not.toHaveBeenCalled();
+        expect(result.current.getQueueState().isShuffleEnabled).toBe(false);
+      });
+
+      it("ensurePlayerSetup 待機中に別操作が走った場合、古い shuffleQueue は上書きしない", async () => {
+        const playerService = jest.requireMock(
+          "@/services/PlayerService",
+        ) as { ensurePlayerSetup: jest.Mock<() => Promise<boolean>> };
+        let resolveSetup!: (v: boolean) => void;
+        playerService.ensurePlayerSetup.mockImplementationOnce(
+          () =>
+            new Promise<boolean>((resolve) => {
+              resolveSetup = resolve;
+            }),
+        );
+
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        let shufflePromise!: Promise<boolean | undefined>;
+        act(() => {
+          shufflePromise = result.current.shuffleQueue();
+        });
+
+        // 待機中に新規コンテキストでキューが更新される
+        await act(async () => {
+          await result.current.updateQueueWithContext(
+            mockSongs,
+            mockContext,
+            1,
+          );
+        });
+
+        mockedTrackPlayer.removeMediaItems.mockClear();
+        mockedTrackPlayer.addMediaItems.mockClear();
+
+        await act(async () => {
+          resolveSetup(true);
+          const ok = await shufflePromise;
+          expect(ok).toBe(false);
+        });
+
+        expect(TrackPlayer.removeMediaItems).not.toHaveBeenCalled();
+        expect(TrackPlayer.addMediaItems).not.toHaveBeenCalled();
+        expect(result.current.getQueueState().isShuffleEnabled).toBe(false);
+      });
     });
 
     describe("unshuffleQueue", () => {
@@ -428,6 +510,35 @@ describe("TrackPlayer hooks", () => {
           expect(addedTracks[0].mediaId).toBe(mockTracks[2].mediaId);
         }
       });
+
+      it("重複 mediaId を含むキューの 2 回目出現を再生中に解除すると 2 回目の直後に戻る", async () => {
+        const dupA1: MediaItem = { ...mockTracks[0], title: "Dup A1" };
+        const dupB: MediaItem = { ...mockTracks[1], title: "Dup B" };
+        const dupA2: MediaItem = { ...mockTracks[0], title: "Dup A2" };
+        const dupC: MediaItem = { ...mockTracks[2], title: "Dup C" };
+        const original = [dupA1, dupB, dupA2, dupC];
+
+        mockedTrackPlayer.getActiveMediaItem.mockReturnValue(dupA2);
+        mockedTrackPlayer.getActiveMediaItemIndex.mockReturnValue(0);
+
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        act(() => {
+          result.current.updateQueueState(() => ({
+            originalQueue: original,
+            queue: [dupA2, dupB, dupA1, dupC],
+            isShuffleEnabled: true,
+          }));
+        });
+
+        await act(async () => {
+          const ok = await result.current.unshuffleQueue();
+          expect(ok).toBe(true);
+        });
+
+        const state = result.current.getQueueState();
+        expect(state.queue).toEqual([dupA2, dupC]);
+      });
     });
 
     describe("toggleShuffle", () => {
@@ -468,6 +579,28 @@ describe("TrackPlayer hooks", () => {
         expect(shuffleState).toBe(false);
         const state = result.current.getQueueState();
         expect(state.isShuffleEnabled).toBe(false);
+      });
+
+      it("shuffleQueue / unshuffleQueue が false を返したとき状態を反転せず元を維持する", async () => {
+        mockedTrackPlayer.getActiveMediaItem.mockReturnValue(null);
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        let shuffleState: boolean | undefined;
+        await act(async () => {
+          shuffleState = await result.current.toggleShuffle();
+        });
+        expect(shuffleState).toBe(false);
+
+        act(() => {
+          result.current.updateQueueState(() => ({
+            isShuffleEnabled: true,
+            originalQueue: [],
+          }));
+        });
+        await act(async () => {
+          shuffleState = await result.current.toggleShuffle();
+        });
+        expect(shuffleState).toBe(true);
       });
     });
 
@@ -720,6 +853,40 @@ describe("TrackPlayer hooks", () => {
         expect(state.lastProcessedTrackId).toBeNull();
         expect(state.currentSongId).toBeNull();
         expect(state.context.type).toBeNull();
+      });
+
+      it("updateQueueWithContext の convertToTracks 待機中に resetQueue が呼ばれたら古い更新を破棄する", async () => {
+        let resolveTracks!: (tracks: MediaItem[]) => void;
+        mockedUtils.convertToTracks.mockImplementationOnce(
+          () =>
+            new Promise<MediaItem[]>((resolve) => {
+              resolveTracks = resolve;
+            }),
+        );
+
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        let updatePromise!: Promise<boolean | undefined>;
+        act(() => {
+          updatePromise = result.current.updateQueueWithContext(
+            mockSongs,
+            mockContext,
+            0,
+          );
+        });
+
+        await act(async () => {
+          await result.current.resetQueue();
+        });
+
+        await act(async () => {
+          resolveTracks(mockTracks);
+          const ok = await updatePromise;
+          expect(ok).toBe(false);
+        });
+
+        expect(TrackPlayer.setMediaItems).not.toHaveBeenCalled();
+        expect(TrackPlayer.play).not.toHaveBeenCalled();
       });
     });
   });

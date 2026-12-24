@@ -69,6 +69,14 @@ export function useSyncSongs() {
 
       return { synced: remoteSongs.length };
     },
-    invalidateQueryKey: [CACHED_QUERIES.songs, "local"],
+    // 並列同期された likedSongs / playlistSongs 等が先に INNER JOIN songs して欠落キャッシュを
+    // 作っていても、songs 同期完了時にまとめて再取得できるよう依存クエリを無効化する
+    invalidateQueryKeys: [
+      [CACHED_QUERIES.songs, "local"],
+      [CACHED_QUERIES.likedSongs],
+      [CACHED_QUERIES.playlistSongs],
+      [CACHED_QUERIES.trendsSongs],
+      [CACHED_QUERIES.getRecommendations],
+    ],
   });
 }

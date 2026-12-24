@@ -6,8 +6,6 @@ import {
   queryClient,
   shouldDehydrateQuery,
   shouldRetryQuery,
-  SQLITE_VACUUM_STORAGE_KEY,
-  SQLITE_VACUUM_INTERVAL_MS,
   STORAGE_OPTIMIZATION_DELAY_MS,
 } from "@/providers/QueryProvider";
 import { onlineManager } from "@tanstack/react-query";
@@ -196,10 +194,8 @@ describe("QueryProvider", () => {
     resumeSpy.mockRestore();
   });
 
-  describe("ストレージ最適化と SQLite VACUUM 間引き", () => {
-    it("MMKV に前回実行時刻がない場合、遅延後に VACUUM; が実行され時刻が保存されること", async () => {
-      (storage.getString as jest.Mock).mockReturnValue(undefined);
-
+  describe("ストレージ最適化（SyncProvider へ移管）", () => {
+    it("QueryProvider の onSuccess 後に 15 秒経過しても expoDb.execAsync を実行しない", async () => {
       render(
         <QueryProvider>
           <Text>Test Child</Text>
@@ -209,82 +205,6 @@ describe("QueryProvider", () => {
       const { onSuccess } = (PersistQueryClientProvider as jest.Mock).mock
         .calls[0][0];
       await onSuccess();
-
-      // 遅延前はまだ実行されない
-      expect(expoDb.execAsync).not.toHaveBeenCalled();
-
-      await act(async () => {
-        await jest.advanceTimersByTimeAsync(STORAGE_OPTIMIZATION_DELAY_MS);
-      });
-
-      expect(expoDb.execAsync).toHaveBeenCalledWith("VACUUM;");
-      expect(storage.set).toHaveBeenCalledWith(
-        SQLITE_VACUUM_STORAGE_KEY,
-        expect.any(String),
-      );
-    });
-
-    it("前回 VACUUM から 7 日未満の場合、VACUUM; ではなく PRAGMA optimize; が実行されること", async () => {
-      const twoDaysAgo = Date.now() - 1000 * 60 * 60 * 24 * 2;
-      (storage.getString as jest.Mock).mockReturnValue(String(twoDaysAgo));
-
-      render(
-        <QueryProvider>
-          <Text>Test Child</Text>
-        </QueryProvider>,
-      );
-
-      const { onSuccess } = (PersistQueryClientProvider as jest.Mock).mock
-        .calls[0][0];
-      await onSuccess();
-
-      await act(async () => {
-        await jest.advanceTimersByTimeAsync(STORAGE_OPTIMIZATION_DELAY_MS);
-      });
-
-      expect(expoDb.execAsync).not.toHaveBeenCalledWith("VACUUM;");
-      expect(expoDb.execAsync).toHaveBeenCalledWith("PRAGMA optimize;");
-      expect(storage.set).not.toHaveBeenCalled();
-    });
-
-    it("前回 VACUUM から 7 日以上経過している場合、VACUUM; が再実行され時刻が更新されること", async () => {
-      const eightDaysAgo =
-        Date.now() - (SQLITE_VACUUM_INTERVAL_MS + 1000 * 60 * 60 * 24);
-      (storage.getString as jest.Mock).mockReturnValue(String(eightDaysAgo));
-
-      render(
-        <QueryProvider>
-          <Text>Test Child</Text>
-        </QueryProvider>,
-      );
-
-      const { onSuccess } = (PersistQueryClientProvider as jest.Mock).mock
-        .calls[0][0];
-      await onSuccess();
-
-      await act(async () => {
-        await jest.advanceTimersByTimeAsync(STORAGE_OPTIMIZATION_DELAY_MS);
-      });
-
-      expect(expoDb.execAsync).toHaveBeenCalledWith("VACUUM;");
-      expect(storage.set).toHaveBeenCalledWith(
-        SQLITE_VACUUM_STORAGE_KEY,
-        expect.any(String),
-      );
-    });
-
-    it("遅延時間経過前にアンマウントされた場合、タイマーがキャンセルされ execAsync が呼ばれないこと", async () => {
-      const { unmount } = render(
-        <QueryProvider>
-          <Text>Test Child</Text>
-        </QueryProvider>,
-      );
-
-      const { onSuccess } = (PersistQueryClientProvider as jest.Mock).mock
-        .calls[0][0];
-      await onSuccess();
-
-      unmount();
 
       await act(async () => {
         await jest.advanceTimersByTimeAsync(STORAGE_OPTIMIZATION_DELAY_MS);

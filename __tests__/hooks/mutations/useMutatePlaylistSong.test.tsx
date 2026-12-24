@@ -128,6 +128,35 @@ describe("useMutatePlaylistSong - Optimistic Update", () => {
       });
     });
 
+    it("addSong 成功時にサムネイルが更新された場合は playlistById と公開プレイリストキャッシュも無効化する", async () => {
+      mockAddPlaylistSong.mockResolvedValueOnce({
+        playlistId: "playlist-1",
+        imagePath: "https://cdn.example.com/new-thumb.jpg",
+      });
+      const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+
+      const { result } = renderHook(() => useMutatePlaylistSong("user-1"), {
+        wrapper: createWrapper(),
+      });
+
+      await act(async () => {
+        await result.current.addSong.mutateAsync({
+          songId: "song-1",
+          playlistId: "playlist-1",
+        });
+      });
+
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.playlistById, "playlist-1"],
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "list"],
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: [CACHED_QUERIES.getPublicPlaylists, "detail", "playlist-1"],
+      });
+    });
+
     it("addSongエラー時にキャッシュがロールバックされる", async () => {
       // 初期状態
       queryClient.setQueryData(

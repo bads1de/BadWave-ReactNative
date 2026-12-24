@@ -104,4 +104,20 @@ describe("BulkDownloadModal", () => {
     fireEvent.press(getByText("閉じる"));
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("does not show complete state when total is 0", () => {
+    const { queryByText } = render(
+      <BulkDownloadModal
+        visible={true}
+        progress={{ current: 0, total: 0 }}
+        isDownloading={false}
+        mode="download"
+        onCancel={onCancel}
+        onClose={onClose}
+      />,
+    );
+
+    expect(queryByText("ダウンロード完了")).toBeNull();
+    expect(queryByText("0曲をダウンロードしました")).toBeNull();
+  });
 });

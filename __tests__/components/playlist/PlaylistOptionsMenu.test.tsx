@@ -250,6 +250,29 @@ describe("PlaylistOptionsMenu", () => {
       expect(queryByText("Make Public")).toBeFalsy();
       expect(queryByText("Delete Playlist")).toBeFalsy();
     });
+
+    it("未ログインかつ userId 未取得の場合、管理メニュー項目は表示されない", () => {
+      (useAuth as jest.Mock).mockReturnValue({
+        session: null,
+        setSession: jest.fn(),
+      });
+
+      const { getByTestId, queryByText } = render(
+        <PlaylistOptionsMenu
+          playlistId="playlist1"
+          userId={undefined}
+          currentTitle="Test Playlist"
+          isPublic={false}
+        />,
+        { wrapper },
+      );
+
+      fireEvent.press(getByTestId("menu-button"));
+
+      expect(queryByText("Edit Name")).toBeFalsy();
+      expect(queryByText("Make Public")).toBeFalsy();
+      expect(queryByText("Delete Playlist")).toBeFalsy();
+    });
   });
 
   describe("プレイリスト名変更機能", () => {
@@ -388,6 +411,62 @@ describe("PlaylistOptionsMenu", () => {
 
       expect(mockStartDownload).toHaveBeenCalledTimes(1);
       expect(getByText("ダウンロード中...")).toBeTruthy();
+    });
+
+    it("一括ダウンロードのキャンセル押下で cancel が呼ばれモーダルが閉じる", () => {
+      const useBulkDownloadMock = jest.requireMock(
+        "@/hooks/downloads/useBulkDownload",
+      ).useBulkDownload as jest.Mock;
+      const defaultImpl = useBulkDownloadMock.getMockImplementation();
+      useBulkDownloadMock.mockReturnValue({
+        status: "none",
+        progress: { current: 2, total: 10 },
+        startDownload: mockStartDownload,
+        startDelete: mockStartDelete,
+        cancel: mockCancelBulk,
+        error: null,
+        downloadedCount: 2,
+        isDownloading: true,
+      });
+
+      const mockSongs = [
+        {
+          id: "song1",
+          title: "Song 1",
+          author: "Artist 1",
+          image_path: "https://example.com/1.jpg",
+          song_path: "https://example.com/1.mp3",
+          user_id: "user1",
+          count: "0",
+          like_count: "0",
+          created_at: "2024-01-01",
+        },
+      ];
+
+      try {
+        const { getByTestId, getByText, queryByText } = render(
+          <PlaylistOptionsMenu
+            playlistId="playlist1"
+            userId="user1"
+            currentTitle="Test Playlist"
+            isPublic={false}
+            songs={mockSongs}
+          />,
+          { wrapper },
+        );
+
+        fireEvent.press(getByTestId("menu-button"));
+        fireEvent.press(getByText("Download All"));
+        expect(getByText("キャンセル")).toBeTruthy();
+
+        fireEvent.press(getByText("キャンセル"));
+        expect(mockCancelBulk).toHaveBeenCalledTimes(1);
+        expect(queryByText("ダウンロード中...")).toBeNull();
+      } finally {
+        if (defaultImpl) {
+          useBulkDownloadMock.mockImplementation(defaultImpl);
+        }
+      }
     });
   });
 });

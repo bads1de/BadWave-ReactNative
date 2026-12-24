@@ -7,6 +7,16 @@
  */
 
 /**
+ * LIKE / ILIKE パターン内のワイルドカード文字（`\` `%` `_`）をエスケープする。
+ *
+ * @param value エスケープする生の値
+ * @returns ワイルドカードを無効化した文字列
+ */
+export function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+/**
  * `.or()` の `ilike` 部分一致フィルタに埋め込む値を組み立てる。
  *
  * - ユーザー入力の `\` `%` `_` : LIKE / ILIKE のワイルドカードとして解釈されないよう `\` を前置
@@ -20,7 +30,7 @@
  * @returns `"%…%"` 形式の引用符付き部分一致パターン
  */
 export function escapePostgrestOrValue(value: string): string {
-  const likeEscaped = value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+  const likeEscaped = escapeLikePattern(value);
   return `"%${likeEscaped.replace(/"/g, '""')}%"`;
 }
 

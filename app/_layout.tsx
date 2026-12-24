@@ -25,6 +25,8 @@ import { COLORS } from "@/constants/theme";
 // スプラッシュ画面を維持
 void Promise.resolve(SplashScreen.preventAutoHideAsync()).catch(() => {});
 
+const SPLASH_FALLBACK_TIMEOUT_MS = 10_000;
+
 // TrackPlayerのサービス登録用グローバル変数
 declare global {
   // eslint-disable-next-line no-var -- declare global でのグローバル変数宣言には var が必須（globalThis への公開に必要）
@@ -68,6 +70,14 @@ export default function RootLayout() {
     void Promise.resolve(SplashScreen.hideAsync()).catch(() => {});
   }, []);
 
+  // useFonts / useMigrations が万一ハングしてもスプラッシュが永久に消えないのを防ぐ安全弁
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      handleAppReady();
+    }, SPLASH_FALLBACK_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [handleAppReady]);
+
   if (!loaded && !error) {
     return null;
   }
@@ -75,8 +85,8 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <QueryProvider>
-        <AuthProvider>
-          <AppInitializerProvider onReady={handleAppReady}>
+        <AppInitializerProvider onReady={handleAppReady}>
+          <AuthProvider>
             <SyncProvider>
               <View style={{ flex: 1, backgroundColor: COLORS.background }}>
                 <StatusBar style="light" />
@@ -86,8 +96,8 @@ export default function RootLayout() {
                 <ToastComponent />
               </View>
             </SyncProvider>
-          </AppInitializerProvider>
-        </AuthProvider>
+          </AuthProvider>
+        </AppInitializerProvider>
       </QueryProvider>
     </GestureHandlerRootView>
   );

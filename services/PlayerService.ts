@@ -95,7 +95,7 @@ export function setupPlayer(): Promise<boolean> {
           },
         });
       } catch (setupError) {
-        if (!isPlayerServiceRunning()) {
+        if (!isAlreadyPlayerSetupError(setupError)) {
           throw setupError;
         }
       }
@@ -149,19 +149,12 @@ export function ensurePlayerSetup(): Promise<boolean> {
 }
 
 /**
- * プレイヤーのサービスが実行中かどうかをチェックする
- * @returns {boolean} サービスが実行中かどうか
+ * @rntp/player の setupPlayer() が二重呼び出しエラーを投げたかどうかを判定する。
+ * Android/iOS の getPlaybackState() は未初期化でも "idle" を返すため、例外有無での判定は行わない。
  */
-function isPlayerServiceRunning(): boolean {
-  try {
-    // 未初期化の場合は例外が投げられる
-    TrackPlayer.getPlaybackState();
-    return true;
-  } catch {
-    // プレイヤーが初期化されていない場合、エラーが発生するのは正常な動作
-    // エラーログを出力せず、falseを返す
-    return false;
-  }
+function isAlreadyPlayerSetupError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /already (?:set up|initialized)/i.test(message);
 }
 
 /**

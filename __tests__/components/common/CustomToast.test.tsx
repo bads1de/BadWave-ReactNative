@@ -44,5 +44,21 @@ describe("CustomToast", () => {
     // メモ化されているため、同じインスタンスが使用される
     expect(firstRender).toBe(secondRender);
   });
+
+  it.each(["success", "error", "info"] as const)(
+    "%s トーストで text1 と text2 の両方を描画する",
+    (variant) => {
+      const { UNSAFE_getByType } = render(<ToastComponent />);
+      const toast = UNSAFE_getByType("Toast" as any);
+      const VariantRenderer = toast.props.config[variant];
+
+      const { getByText } = render(
+        <VariantRenderer text1="メインメッセージ" text2="詳細メッセージ" />,
+      );
+
+      expect(getByText("メインメッセージ")).toBeTruthy();
+      expect(getByText("詳細メッセージ")).toBeTruthy();
+    },
+  );
 });
 

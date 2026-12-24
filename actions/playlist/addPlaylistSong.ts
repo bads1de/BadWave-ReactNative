@@ -77,13 +77,16 @@ const addPlaylistSong = async ({
         .single(),
   );
 
-  // ローカルファーストの表示に使う SQLite にもサーバー採番 ID で即時反映する
-  await db.insert(playlistSongs).values({
-    id: inserted?.id ?? `${playlistId}_${songId}_${Date.now()}`,
-    playlistId,
-    songId,
-    addedAt: inserted?.created_at ?? new Date().toISOString(),
-  });
+  // ローカルファーストの表示に使う SQLite にもサーバー採番 ID で即時反映する（同期との競合衝突は無視）
+  await db
+    .insert(playlistSongs)
+    .values({
+      id: inserted?.id ?? `${playlistId}_${songId}_${Date.now()}`,
+      playlistId,
+      songId,
+      addedAt: inserted?.created_at ?? new Date().toISOString(),
+    })
+    .onConflictDoNothing();
 
   // プレイリストのサムネイルが未設定のときのみベストエフォートで設定する
   let imagePath: string | null = null;

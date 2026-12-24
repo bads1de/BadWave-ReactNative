@@ -46,10 +46,14 @@ async function runWithFinally(
   }
 }
 
-async function executeGoogleSignIn(): Promise<void> {
+async function executeGoogleSignIn(): Promise<boolean> {
   await GoogleSignin.hasPlayServices();
   const userInfo = await GoogleSignin.signIn();
-  await signInWithGoogleIdToken(userInfo?.data?.idToken ?? "");
+  if (userInfo.type !== "success" || !userInfo.data.idToken) {
+    return false;
+  }
+  await signInWithGoogleIdToken(userInfo.data.idToken);
+  return true;
 }
 
 function handleGoogleSignInError(error: unknown): void {
@@ -146,7 +150,10 @@ function AuthModalInner() {
     await runWithFinally(
       async () => {
         try {
-          await executeGoogleSignIn();
+          const signedIn = await executeGoogleSignIn();
+          if (!signedIn) {
+            return;
+          }
 
           queryClient.invalidateQueries({
             queryKey: [CACHED_QUERIES.getRecommendations],
@@ -164,13 +171,12 @@ function AuthModalInner() {
   const signOut = useCallback(async () => {
     try {
       await signOutAction();
-
-      queryClient.resetQueries();
+      // キャッシュ破棄は AuthProvider の SIGNED_OUT ハンドラに一本化する
       setShowAuthModal(false);
     } catch (error: unknown) {
       Alert.alert("エラー", getErrorMessage(error));
     }
-  }, [queryClient, setShowAuthModal]);
+  }, [setShowAuthModal]);
 
   const toggleAuthMode = useCallback(() => {
     setIsSignUp((prev) => !prev);

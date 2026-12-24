@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useActiveMediaItem } from "@rntp/player";
+import { useActiveMediaItem, useIsPlaying } from "@rntp/player";
 import Song from "@/types";
 import getLocalSongById from "@/actions/song/getLocalSongById";
 import useOnPlay from "@/hooks/audio/useOnPlay";
@@ -25,6 +25,7 @@ export function useActiveTrackSync(
   ) => void,
 ) {
   const activeTrack = useActiveMediaItem();
+  const isPlaying = useIsPlaying();
   const setCurrentSong = useAudioStore((state) => state.setCurrentSong);
   const storeSetQueueState = useQueueStore((state) => state.setQueueState);
   const queueSongMap = useQueueStore((state) => state.songMap);
@@ -77,7 +78,13 @@ export function useActiveTrackSync(
 
   // Effect #1: トラック変更時に UI とキュー状態を即座に同期する
   useEffect(() => {
-    if (!activeMediaId || !resolvedSong) return;
+    if (!activeMediaId) {
+      lastProcessedTrackIdRef.current = null;
+      lastCountedTrackIdRef.current = null;
+      initialActiveTrackIdRef.current = null;
+      return;
+    }
+    if (!resolvedSong) return;
     if (lastProcessedTrackIdRef.current === activeMediaId) return;
 
     const isInitialTrack =
@@ -94,9 +101,9 @@ export function useActiveTrackSync(
     }));
   }, [activeMediaId, resolvedSong, setCurrentSong, applyQueueUpdate]);
 
-  // Effect #2: 3秒以上継続再生されたトラックのみ再生回数・履歴を記録する
+  // Effect #2: 再生中で3秒以上継続再生されたトラックのみ再生回数・履歴を記録する
   useEffect(() => {
-    if (!activeMediaId || !resolvedSongId) return;
+    if (!activeMediaId || !resolvedSongId || !isPlaying) return;
     if (lastCountedTrackIdRef.current === activeMediaId) return;
 
     const timerId = setTimeout(() => {
@@ -108,5 +115,5 @@ export function useActiveTrackSync(
     return () => {
       clearTimeout(timerId);
     };
-  }, [activeMediaId, resolvedSongId, onPlay]);
+  }, [activeMediaId, resolvedSongId, isPlaying, onPlay]);
 }

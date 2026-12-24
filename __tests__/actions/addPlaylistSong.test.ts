@@ -29,6 +29,7 @@ const { mockFrom, mockInsert, mockSelect, mockEq, mockMaybeSingle } =
   mockFunctions;
 const { db } = require("@/lib/db/client");
 const mockLocalInsert = jest.fn();
+const mockOnConflictDoNothing = jest.fn();
 const mockInsertSingle = jest.fn();
 const mockInsertSelect = jest.fn(() => ({ single: mockInsertSingle }));
 const mockLocalLimit = jest.fn();
@@ -38,7 +39,10 @@ const mockLocalFrom = jest.fn(() => ({ where: mockLocalWhere }));
 beforeEach(() => {
   jest.clearAllMocks();
   db.insert.mockReturnValue({ values: mockLocalInsert });
-  mockLocalInsert.mockResolvedValue(undefined);
+  mockOnConflictDoNothing.mockResolvedValue(undefined);
+  mockLocalInsert.mockReturnValue({
+    onConflictDoNothing: mockOnConflictDoNothing,
+  });
   db.select.mockReturnValue({ from: mockLocalFrom });
   mockLocalLimit.mockResolvedValue([]);
   (assertPlaylistOwnership as jest.Mock).mockResolvedValue({
@@ -80,6 +84,7 @@ describe("addPlaylistSong", () => {
       songId,
       addedAt: "2025-01-01T00:00:00Z",
     });
+    expect(mockOnConflictDoNothing).toHaveBeenCalledTimes(1);
     expect(db.select).not.toHaveBeenCalled();
     expect(updatePlaylistImage).not.toHaveBeenCalled();
     expect(res).toEqual({ playlistId, imagePath: null });

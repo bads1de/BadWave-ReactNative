@@ -230,6 +230,11 @@ export class OfflineStorageService {
       if (signal) {
         signal.removeEventListener("abort", onAbort);
       }
+      // expo-file-system/legacy の DownloadResumable は完了・失敗時に進捗リスナーを解除しないため明示解放する
+      const cleanupTarget = downloadResumable as unknown as {
+        removeSubscription?: () => void;
+      };
+      cleanupTarget.removeSubscription?.();
     }
   }
 
@@ -244,11 +249,11 @@ export class OfflineStorageService {
     imageUrl: string,
     songId: string,
     signal?: AbortSignal,
-  ): Promise<string | null> {
+  ): Promise<{ path: string | null; newlyCreated: boolean }> {
     try {
       // 画像URLが空またはキャンセル済みの場合はスキップ
       if (!imageUrl || signal?.aborted) {
-        return null;
+        return { path: null, newlyCreated: false };
       }
 
       // 保存先のローカルパスを作成（曲音声と同じくIDをサニタイズ）
@@ -260,7 +265,7 @@ export class OfflineStorageService {
 
       if (isValidExistingFile(fileInfo)) {
         console.log(`Image already downloaded: ${songId}`);
-        return localPath;
+        return { path: localPath, newlyCreated: false };
       }
 
       if (fileInfo.exists) {
@@ -277,16 +282,16 @@ export class OfflineStorageService {
 
       if (result.success) {
         console.log(`Image downloaded successfully: ${songId}`);
-        return localPath;
+        return { path: localPath, newlyCreated: true };
       }
 
       if (!result.cancelled) {
         console.error(result.error ?? `Image download failed: ${songId}`);
       }
-      return null;
+      return { path: null, newlyCreated: false };
     } catch (error) {
       console.error("Error downloading image:", error);
-      return null;
+      return { path: null, newlyCreated: false };
     }
   }
 
@@ -432,6 +437,7 @@ export class OfflineStorageService {
           songId: song.id,
           songPath: localPath,
           imagePath: existingPaths.imagePath,
+          song,
         });
         return { success: true };
       }
@@ -465,18 +471,15 @@ export class OfflineStorageService {
         return audioResult;
       }
 
-      // 画像もダウンロード
-      const imageLocalPath = await this.downloadImage(
-        song.image_path,
-        song.id,
-        signal,
-      );
+      // 画像もダウンロード（既存ファイルはキャンセル・DB失敗時に削除しないよう区別する）
+      const { path: imageLocalPath, newlyCreated: isNewImage } =
+        await this.downloadImage(song.image_path, song.id, signal);
 
       if (signal?.aborted) {
         await FileSystem.deleteAsync(localPath, { idempotent: true }).catch(
           () => {},
         );
-        if (imageLocalPath) {
+        if (imageLocalPath && isNewImage) {
           await FileSystem.deleteAsync(imageLocalPath, {
             idempotent: true,
           }).catch(() => {});
@@ -488,18 +491,19 @@ export class OfflineStorageService {
         };
       }
 
-      // SQLite にローカルパスを保存（DB 保存失敗時は配置済みファイルをロールバック削除）
+      // SQLite にローカルパスを保存（DB 保存失敗時は今回新規作成したファイルのみロールバック削除）
       try {
         await setLocalPaths({
           songId: song.id,
           songPath: localPath,
           imagePath: imageLocalPath,
+          song,
         });
       } catch (dbError) {
         await FileSystem.deleteAsync(localPath, { idempotent: true }).catch(
           () => {},
         );
-        if (imageLocalPath) {
+        if (imageLocalPath && isNewImage) {
           await FileSystem.deleteAsync(imageLocalPath, {
             idempotent: true,
           }).catch(() => {});
@@ -530,10 +534,32 @@ export class OfflineStorageService {
    * @param songId 削除する曲のID
    * @returns 削除結果
    */
+  /**
+   * 進行中のダウンロードを中断・完了待機し、削除後の DB 上書き復活を防ぐ
+   */
+  private async abortInFlightDownloads(songIds?: string[]): Promise<void> {
+    const entries = songIds
+      ? Array.from(new Set(songIds))
+          .map((id) => this.inFlightDownloads.get(id))
+          .filter((entry): entry is InFlightDownloadEntry => entry !== undefined)
+      : Array.from(this.inFlightDownloads.values());
+
+    if (entries.length === 0) {
+      return;
+    }
+
+    for (const entry of entries) {
+      entry.cancelling = true;
+      entry.controller.abort();
+    }
+    await Promise.allSettled(entries.map((entry) => entry.promise));
+  }
+
   async deleteSong(
     songId: string,
   ): Promise<{ success: boolean; error?: string }> {
     try {
+      await this.abortInFlightDownloads([songId]);
       const { songPath, imagePath } = await getLocalPaths(songId);
 
       if (songPath) {
@@ -602,6 +628,17 @@ export class OfflineStorageService {
     }
 
     try {
+      await this.abortInFlightDownloads(songIds);
+      if (signal?.aborted) {
+        return {
+          success: false,
+          cancelled: true,
+          deletedCount: 0,
+          failedCount: 0,
+          error: "Delete cancelled",
+        };
+      }
+
       const pathMap = await getSongPathsBatch(songIds);
       const clearedIds: string[] = [];
       let failedCount = 0;
@@ -880,14 +917,7 @@ export class OfflineStorageService {
   async clearAllDownloads(): Promise<{ success: boolean; error?: string }> {
     try {
       // 進行中のダウンロードがある場合は先に中断・完了待機して、全削除後の DB 再登録を防ぐ
-      if (this.inFlightDownloads.size > 0) {
-        const activeEntries = Array.from(this.inFlightDownloads.values());
-        for (const entry of activeEntries) {
-          entry.cancelling = true;
-          entry.controller.abort();
-        }
-        await Promise.allSettled(activeEntries.map((entry) => entry.promise));
-      }
+      await this.abortInFlightDownloads();
 
       const files = await getDownloadedFiles();
 

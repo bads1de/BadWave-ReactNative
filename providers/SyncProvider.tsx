@@ -4,6 +4,7 @@ import React, {
   useContext,
   useState,
   useCallback,
+  useRef,
   memo,
 } from "react";
 import { AppState, Platform } from "react-native";
@@ -17,6 +18,10 @@ import { useSyncTrendSongs } from "@/hooks/sync/useSyncTrendSongs";
 import { useSyncRecommendations } from "@/hooks/sync/useSyncRecommendations";
 import { useSyncSpotlights } from "@/hooks/sync/useSyncSpotlights";
 import { storage } from "@/lib/storage/mmkv-storage";
+import {
+  STORAGE_OPTIMIZATION_DELAY_MS,
+  runSqliteStorageOptimization,
+} from "@/lib/db/storageOptimization";
 import { SYNC_STORAGE_KEY } from "@/constants";
 
 export const AUTO_SYNC_COOLDOWN_MS = 1000 * 60 * 5; // 5分
@@ -132,6 +137,20 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
     isSyncingRecs ||
     isSyncingSpots;
 
+  const persistSyncCompletion = useCallback(() => {
+    const now = new Date();
+    setLastSyncTime(now);
+    storage.set(SYNC_STORAGE_KEY, now.toISOString());
+  }, []);
+
+  const syncErrorRef = useRef<Error | null>(syncError);
+  useEffect(() => {
+    syncErrorRef.current = syncError;
+  }, [syncError]);
+
+  // 初回自動同期のコア完了〜周辺完了まではクールダウン保存を保留する
+  const suppressCooldownSaveRef = useRef(false);
+
   // 手動同期トリガー
   const triggerSync = useCallback(async () => {
     if (
@@ -143,6 +162,8 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    // 手動同期は全6系統を一括実行するため、保留中のクールダウン抑止を解除する
+    suppressCooldownSaveRef.current = false;
     const startTime = Date.now();
 
     // 全ての同期を開始（1つの失敗が他に影響しないようPromise.allSettledを使用）
@@ -173,16 +194,20 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
   ]);
 
   // 同期ステータスを監視して、同期完了時に更新
-  const prevIsSyncing = React.useRef(isSyncing);
+  const prevIsSyncing = useRef(isSyncing);
 
   useEffect(() => {
-    if (prevIsSyncing.current && !isSyncing && !syncError && userId) {
-      const now = new Date();
-      setLastSyncTime(now);
-      storage.set(SYNC_STORAGE_KEY, now.toISOString());
+    if (
+      prevIsSyncing.current &&
+      !isSyncing &&
+      !syncError &&
+      userId &&
+      !suppressCooldownSaveRef.current
+    ) {
+      persistSyncCompletion();
     }
     prevIsSyncing.current = isSyncing;
-  }, [isSyncing, syncError, userId]);
+  }, [isSyncing, syncError, userId, persistSyncCompletion]);
 
   // 初回マウント時に同期を開始（オンライン & 認証済みの場合）
   useEffect(() => {
@@ -203,11 +228,15 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      // コア完了〜周辺完了の途中で中断された場合にクールダウンが保存されないよう抑止する
+      suppressCooldownSaveRef.current = true;
+
       // コアデータ (ユーザーのライブラリ) は即座に同期を開始
       const coreSyncs = [syncSongs(), syncLiked(), syncPlaylists()];
-      await Promise.allSettled(coreSyncs);
+      const coreResults = await Promise.allSettled(coreSyncs);
 
       if (cancelled || !isOnline || !userId || AppState.currentState !== "active") {
+        suppressCooldownSaveRef.current = false;
         return;
       }
 
@@ -220,11 +249,23 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
           !userId ||
           AppState.currentState !== "active"
         ) {
+          suppressCooldownSaveRef.current = false;
           return;
         }
         // 周辺データ (トレンド、おすすめ、スポットライト) の同期を開始
         const secondarySyncs = [syncTrends(), syncRecs(), syncSpots()];
-        await Promise.allSettled(secondarySyncs);
+        const secondaryResults = await Promise.allSettled(secondarySyncs);
+        suppressCooldownSaveRef.current = false;
+
+        if (cancelled || !isOnline || !userId || syncErrorRef.current) {
+          return;
+        }
+        const allSucceeded = [...coreResults, ...secondaryResults].every(
+          (result) => result.status === "fulfilled",
+        );
+        if (allSucceeded) {
+          persistSyncCompletion();
+        }
       }, 3000);
     };
 
@@ -234,6 +275,7 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
 
     return () => {
       cancelled = true;
+      suppressCooldownSaveRef.current = false;
       if (timeoutId) {
         clearTimeout(timeoutId);
       }
@@ -247,7 +289,25 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
     syncTrends,
     syncRecs,
     syncSpots,
+    persistSyncCompletion,
   ]);
+
+  // マイグレーション完了後かつ同期アイドル時のみ SQLite 最適化を1回実行する
+  const storageOptimizedRef = useRef(false);
+  useEffect(() => {
+    if (isSyncing || storageOptimizedRef.current) {
+      return;
+    }
+
+    const timerId = setTimeout(() => {
+      storageOptimizedRef.current = true;
+      void runSqliteStorageOptimization();
+    }, STORAGE_OPTIMIZATION_DELAY_MS);
+
+    return () => {
+      clearTimeout(timerId);
+    };
+  }, [isSyncing]);
 
   const value: SyncContextValue = React.useMemo(() => ({
     isSyncing,

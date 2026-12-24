@@ -6,6 +6,7 @@ import {
 } from "@/lib/db/songColumns";
 import { Playlist } from "@/types";
 import { runQuery } from "@/lib/utils/supabaseQuery";
+import { escapeLikePattern } from "@/lib/utils/postgrest";
 
 /**
  * タイトルでパブリックプレイリストを検索する
@@ -20,7 +21,7 @@ const getPlaylistsByTitle = async (title: string): Promise<Playlist[]> => {
         .from(SUPABASE_TABLES.playlists)
         .select(SUPABASE_PLAYLIST_COLUMNS)
         .eq("is_public", true)
-        .ilike("title", `%${title}%`)
+        .ilike("title", `%${escapeLikePattern(title)}%`)
         .order("created_at", { ascending: false })
         .limit(SUPABASE_LIST_LIMIT),
     { purpose: "read" },

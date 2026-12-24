@@ -11,6 +11,7 @@ import { useSyncTrendSongs } from "@/hooks/sync/useSyncTrendSongs";
 import { useSyncRecommendations } from "@/hooks/sync/useSyncRecommendations";
 import { useSyncSpotlights } from "@/hooks/sync/useSyncSpotlights";
 import { SYNC_STORAGE_KEY } from "@/constants";
+import { expoDb } from "@/lib/db/client";
 import { AppState, AppStateStatus } from "react-native";
 import { focusManager } from "@tanstack/react-query";
 
@@ -35,6 +36,11 @@ jest.mock("@/lib/storage/mmkv-storage", () => ({
     getString: jest.fn(),
     set: jest.fn(),
     delete: jest.fn(),
+  },
+}));
+jest.mock("@/lib/db/client", () => ({
+  expoDb: {
+    execAsync: jest.fn().mockResolvedValue(undefined),
   },
 }));
 
@@ -302,6 +308,117 @@ describe("SyncProvider", () => {
         await Promise.resolve();
       });
       expect(mockTriggerSync).toHaveBeenCalledTimes(3);
+    });
+
+    it("初回自動同期ではコア同期完了時点でクールダウンを保存せず、周辺同期完了後に保存する", async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date("2026-12-20T12:00:00.000Z"));
+      (storage.getString as jest.Mock).mockReturnValue(null);
+
+      let isSyncingCore = false;
+      const mockCoreTrigger = jest.fn().mockResolvedValue(undefined);
+      const mockSecondaryTrigger = jest.fn().mockResolvedValue(undefined);
+
+      (useSyncSongs as jest.Mock).mockImplementation(() => ({
+        isSyncing: isSyncingCore,
+        syncError: null,
+        triggerSync: mockCoreTrigger,
+      }));
+      (useSyncLikedSongs as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: mockCoreTrigger,
+      });
+      (useSyncPlaylists as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: mockCoreTrigger,
+      });
+      (useSyncTrendSongs as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: mockSecondaryTrigger,
+      });
+      (useSyncRecommendations as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: mockSecondaryTrigger,
+      });
+      (useSyncSpotlights as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: mockSecondaryTrigger,
+      });
+
+      const { rerender } = renderHook(() => useSync(), { wrapper });
+
+      // コア同期中の true -> false 遷移をシミュレート
+      act(() => {
+        isSyncingCore = true;
+        rerender({});
+      });
+      await act(async () => {
+        isSyncingCore = false;
+        rerender({});
+        await Promise.resolve();
+      });
+
+      // 3秒経過前の時点ではクールダウンは保存されていない
+      expect(mockSecondaryTrigger).not.toHaveBeenCalled();
+      expect(storage.set).not.toHaveBeenCalledWith(
+        SYNC_STORAGE_KEY,
+        expect.any(String),
+      );
+
+      // 3秒後の周辺同期完了時に初めて保存される
+      await act(async () => {
+        jest.advanceTimersByTime(3100);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(mockSecondaryTrigger).toHaveBeenCalledTimes(3);
+      expect(storage.set).toHaveBeenCalledWith(
+        SYNC_STORAGE_KEY,
+        expect.any(String),
+      );
+    });
+
+    it("同期中でないアイドル状態が 15 秒続いたときのみ VACUUM; / PRAGMA optimize; を 1 回実行する", async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date("2026-12-20T12:00:00.000Z"));
+      // 自動同期スキップのため直近同期時刻を返す
+      (storage.getString as jest.Mock).mockImplementation((key: string) => {
+        if (key === SYNC_STORAGE_KEY) {
+          return new Date("2026-12-20T11:59:00.000Z").toISOString();
+        }
+        return undefined;
+      });
+
+      let isSyncingNow = true;
+      (useSyncSongs as jest.Mock).mockImplementation(() => ({
+        isSyncing: isSyncingNow,
+        syncError: null,
+        triggerSync: mockTriggerSync,
+      }));
+
+      const { rerender } = renderHook(() => useSync(), { wrapper });
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15000);
+      });
+      // 同期中は実行しない
+      expect(expoDb.execAsync).not.toHaveBeenCalled();
+
+      act(() => {
+        isSyncingNow = false;
+        rerender({});
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15000);
+      });
+      expect(expoDb.execAsync).toHaveBeenCalledTimes(1);
+      expect(expoDb.execAsync).toHaveBeenCalledWith("VACUUM;");
     });
   });
 });

@@ -21,15 +21,22 @@ jest.mock("expo-file-system/legacy", () => ({
 
 // db クライアントをモック
 jest.mock("@/lib/db/client", () => {
-  const mockDbObj = {
+  const mockDbObj: Record<string, jest.Mock> = {
     select: jest.fn().mockReturnThis(),
     from: jest.fn().mockReturnThis(),
     where: jest.fn().mockReturnThis(),
     limit: jest.fn().mockReturnThis(),
     update: jest.fn().mockReturnThis(),
     set: jest.fn().mockReturnThis(),
+    insert: jest.fn().mockReturnThis(),
+    values: jest.fn().mockReturnThis(),
+    onConflictDoNothing: jest.fn().mockReturnThis(),
+    run: jest.fn(() => ({ changes: 1 })),
     then: jest.fn((callback) => Promise.resolve([]).then(callback)),
   };
+  mockDbObj.transaction = jest.fn((fn: (tx: unknown) => unknown) =>
+    fn(mockDbObj),
+  );
   return { db: mockDbObj };
 });
 
@@ -54,6 +61,7 @@ describe("OfflineStorageService", () => {
   };
 
   let mockCancelAsync: jest.Mock;
+  let mockRemoveSubscription: jest.Mock;
   let mockResumableDownloadAsync: jest.Mock;
 
   beforeEach(() => {
@@ -61,6 +69,7 @@ describe("OfflineStorageService", () => {
     service = new OfflineStorageService();
 
     mockCancelAsync = jest.fn().mockResolvedValue(undefined);
+    mockRemoveSubscription = jest.fn();
     mockResumableDownloadAsync = jest.fn().mockResolvedValue({ status: 200 });
 
     // デフォルトのモック動作:
@@ -77,6 +86,7 @@ describe("OfflineStorageService", () => {
     (FileSystem.createDownloadResumable as jest.Mock).mockImplementation(() => ({
       downloadAsync: mockResumableDownloadAsync,
       cancelAsync: mockCancelAsync,
+      removeSubscription: mockRemoveSubscription,
     }));
     (FileSystem.moveAsync as jest.Mock).mockResolvedValue(undefined);
     (FileSystem.readDirectoryAsync as jest.Mock).mockResolvedValue([]);
@@ -90,6 +100,7 @@ describe("OfflineStorageService", () => {
         return Promise.resolve([]).then(callback);
       },
     );
+    ((db as any).run as jest.Mock).mockReturnValue({ changes: 1 });
   });
 
   describe("ensureDownloadDirectory", () => {
@@ -327,6 +338,80 @@ describe("OfflineStorageService", () => {
       expect(result.error).toBe("Not enough free storage space.");
       expect(FileSystem.createDownloadResumable).not.toHaveBeenCalled();
     });
+
+    it("通常完了・HTTPエラー時に DownloadResumable.removeSubscription() を呼び出してリスナーリークを防ぐ", async () => {
+      await service.downloadSong(mockSong);
+      // 音声・画像の2回分
+      expect(mockRemoveSubscription).toHaveBeenCalledTimes(2);
+
+      mockRemoveSubscription.mockClear();
+      mockResumableDownloadAsync.mockResolvedValueOnce({ status: 500 });
+      await service.downloadSong({ ...mockSong, id: "err-song" });
+      expect(mockRemoveSubscription).toHaveBeenCalledTimes(1);
+    });
+
+    it("既存アートワークが残っているときに setLocalPaths が失敗しても既存アートワークを削除しない", async () => {
+      const errorSpy = jest
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      const imagePath =
+        "/mock/document/directory/downloads/images/existing-art-song_artwork.jpg";
+      const audioPath =
+        "/mock/document/directory/downloads/existing-art-song.mp3";
+
+      (FileSystem.getInfoAsync as jest.Mock).mockImplementation(
+        async (path: string) => {
+          if (path === imagePath || path.endsWith(".tmp")) {
+            return { exists: true, size: 1024 };
+          }
+          return { exists: false };
+        },
+      );
+
+      // getLocalPaths は空配列、setLocalPaths (update) で DB 例外
+      mockDb.set.mockImplementationOnce(() => {
+        throw new Error("DB write failed");
+      });
+
+      const result = await service.downloadSong({
+        ...mockSong,
+        id: "existing-art-song",
+      });
+
+      expect(result.success).toBe(false);
+      // 新規ダウンロードした音声はロールバック削除される
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith(audioPath, {
+        idempotent: true,
+      });
+      // 既存のアートワークは削除されない
+      expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(
+        imagePath,
+        expect.anything(),
+      );
+      errorSpy.mockRestore();
+    });
+
+    it("ローカル DB に未登録の曲（公開プレイリスト等）でも曲行を作成してローカルパスを保存する", async () => {
+      ((db as any).run as jest.Mock)
+        .mockReturnValueOnce({ changes: 0 }) // 初回 UPDATE: 0件
+        .mockReturnValueOnce({ changes: 1 }) // INSERT
+        .mockReturnValueOnce({ changes: 1 }); // 再 UPDATE
+
+      const result = await service.downloadSong({
+        ...mockSong,
+        id: "public-only-song",
+      });
+
+      expect(result).toEqual({ success: true });
+      expect(mockDb.insert).toHaveBeenCalledTimes(1);
+      expect(mockDb.values).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "public-only-song",
+          originalSongPath: mockSong.song_path,
+          songPath: "/mock/document/directory/downloads/public-only-song.mp3",
+        }),
+      );
+    });
   });
 
   describe("deleteSong", () => {
@@ -360,6 +445,42 @@ describe("OfflineStorageService", () => {
       expect(result.success).toBe(true);
       expect(FileSystem.deleteAsync).not.toHaveBeenCalled();
       expect(mockDb.update).toHaveBeenCalled();
+    });
+
+    it("ダウンロード進行中の曲に対して deleteSong を呼ぶと進行中 DL を中断・待機してから削除する", async () => {
+      const eventOrder: string[] = [];
+      let resolveDownload!: (val: undefined) => void;
+      mockResumableDownloadAsync.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveDownload = resolve;
+          }),
+      );
+      mockCancelAsync.mockImplementationOnce(async () => {
+        eventOrder.push("dl-cancelled");
+        resolveDownload(undefined);
+      });
+      ((db as any).update as jest.Mock).mockImplementation(() => {
+        eventOrder.push("db-update");
+        return mockDb;
+      });
+
+      const dlPromise = service.downloadSong({
+        ...mockSong,
+        id: "race-song",
+      });
+      for (let i = 0; i < 20 && !resolveDownload; i++) {
+        await Promise.resolve();
+      }
+
+      const deleteResult = await service.deleteSong("race-song");
+      const dlResult = await dlPromise;
+
+      expect(dlResult.cancelled).toBe(true);
+      expect(deleteResult.success).toBe(true);
+      expect(mockCancelAsync).toHaveBeenCalledTimes(1);
+      expect(eventOrder[0]).toBe("dl-cancelled");
+      expect(eventOrder[eventOrder.length - 1]).toBe("db-update");
     });
   });
 
@@ -406,6 +527,34 @@ describe("OfflineStorageService", () => {
       expect(mockDb.select).toHaveBeenCalledTimes(1);
       expect(mockDb.update).toHaveBeenCalledTimes(1);
       expect(onProgress).toHaveBeenCalledWith(2, 2);
+    });
+
+    it("ダウンロード進行中の曲を含む deleteSongsBatch は進行中 DL を中断・待機してから削除する", async () => {
+      let resolveDownload!: (val: undefined) => void;
+      mockResumableDownloadAsync.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveDownload = resolve;
+          }),
+      );
+      mockCancelAsync.mockImplementationOnce(async () => {
+        resolveDownload(undefined);
+      });
+
+      const dlPromise = service.downloadSong({
+        ...mockSong,
+        id: "batch-race-song",
+      });
+      for (let i = 0; i < 20 && !resolveDownload; i++) {
+        await Promise.resolve();
+      }
+
+      const deleteResult = await service.deleteSongsBatch(["batch-race-song"]);
+      const dlResult = await dlPromise;
+
+      expect(dlResult.cancelled).toBe(true);
+      expect(deleteResult.success).toBe(true);
+      expect(mockCancelAsync).toHaveBeenCalledTimes(1);
     });
   });
 

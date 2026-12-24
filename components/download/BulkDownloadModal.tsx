@@ -37,7 +37,8 @@ export function BulkDownloadModal({
   onClose,
   error,
 }: BulkDownloadModalProps) {
-  const isComplete = !isDownloading && progress.current === progress.total;
+  const isComplete =
+    !isDownloading && progress.total > 0 && progress.current === progress.total;
   const hasError = !!error;
 
   const getTitle = () => {

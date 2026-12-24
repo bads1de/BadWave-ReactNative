@@ -160,39 +160,39 @@ function SongItem({
               >
                 {song.author}
               </Text>
-            </TouchableOpacity>
 
-            <View style={styles.footer}>
-              <View style={styles.statsRow}>
-                <View style={styles.stat}>
-                  <Play size={10} color={colors.primary} fill={colors.primary} />
-                  <Text style={[styles.statText, { color: colors.text }]}>
-                    {song.count}
-                  </Text>
+              <View style={styles.footer}>
+                <View style={styles.statsRow}>
+                  <View style={styles.stat}>
+                    <Play size={10} color={colors.primary} fill={colors.primary} />
+                    <Text style={[styles.statText, { color: colors.text }]}>
+                      {song.count}
+                    </Text>
+                  </View>
+                  <View style={styles.stat}>
+                    <Heart size={10} color={colors.text} />
+                    <Text style={[styles.statText, { color: colors.text }]}>
+                      {song.like_count}
+                    </Text>
+                  </View>
                 </View>
-                <View style={styles.stat}>
-                  <Heart size={10} color={colors.text} />
-                  <Text style={[styles.statText, { color: colors.text }]}>
-                    {song.like_count}
-                  </Text>
+                <View style={styles.downloadIconContainer} testID="download-status-icon">
+                  {isDownloaded ? (
+                    <CheckCircle2
+                      size={14}
+                      color="white"
+                      style={{ opacity: downloadIconOpacity }}
+                    />
+                  ) : (
+                    <CloudDownload
+                      size={14}
+                      color="white"
+                      style={{ opacity: downloadIconOpacity }}
+                    />
+                  )}
                 </View>
               </View>
-              <View style={styles.downloadIconContainer} testID="download-status-icon">
-                {isDownloaded ? (
-                  <CheckCircle2
-                    size={14}
-                    color="white"
-                    style={{ opacity: downloadIconOpacity }}
-                  />
-                ) : (
-                  <CloudDownload
-                    size={14}
-                    color="white"
-                    style={{ opacity: downloadIconOpacity }}
-                  />
-                )}
-              </View>
-            </View>
+            </TouchableOpacity>
           </View>
         </Animated.View>
       </GestureDetector>

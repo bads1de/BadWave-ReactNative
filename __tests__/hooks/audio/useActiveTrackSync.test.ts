@@ -7,6 +7,7 @@ import {
 
 jest.mock("@rntp/player", () => ({
   useActiveMediaItem: jest.fn(),
+  useIsPlaying: jest.fn(() => true),
 }));
 
 jest.mock("@/hooks/audio/useOnPlay", () => ({
@@ -61,6 +62,7 @@ describe("useActiveTrackSync", () => {
     mockQueueSongMap = {};
     mockGetLocalSongById.mockResolvedValue(null);
     TrackPlayer.useActiveMediaItem.mockReturnValue(null);
+    TrackPlayer.useIsPlaying.mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -238,5 +240,80 @@ describe("useActiveTrackSync", () => {
     });
 
     expect(mockOnPlay).not.toHaveBeenCalled();
+  });
+
+  it("一時停止中は 3 秒経過しても onPlay を呼ばず、再開後 3 秒再生したときのみ呼ぶ", async () => {
+    const mockOnPlay = jest.fn().mockResolvedValue(true);
+    useOnPlay.mockReturnValue(mockOnPlay);
+
+    let activeTrack: any = null;
+    let isPlaying = true;
+    TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
+    TrackPlayer.useIsPlaying.mockImplementation(() => isPlaying);
+
+    const { rerender } = renderHook(() => useActiveTrackSync(songMap));
+
+    act(() => {
+      activeTrack = { mediaId: "song-1" };
+      rerender(undefined);
+    });
+    act(() => {
+      jest.advanceTimersByTime(1000);
+      isPlaying = false;
+      rerender(undefined);
+    });
+    act(() => {
+      jest.advanceTimersByTime(PLAY_COUNT_DEBOUNCE_MS + 1000);
+    });
+    expect(mockOnPlay).not.toHaveBeenCalled();
+
+    act(() => {
+      isPlaying = true;
+      rerender(undefined);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(PLAY_COUNT_DEBOUNCE_MS);
+    });
+    expect(mockOnPlay).toHaveBeenCalledTimes(1);
+    expect(mockOnPlay).toHaveBeenCalledWith("song-1");
+  });
+
+  it("activeTrack が null になった後に同一曲を再再生すると UI 同期と onPlay が再実行される", async () => {
+    const mockOnPlay = jest.fn().mockResolvedValue(true);
+    useOnPlay.mockReturnValue(mockOnPlay);
+
+    let activeTrack: any = null;
+    TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
+
+    const { rerender } = renderHook(() => useActiveTrackSync(songMap));
+
+    act(() => {
+      activeTrack = { mediaId: "song-1" };
+      rerender(undefined);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(PLAY_COUNT_DEBOUNCE_MS);
+    });
+    expect(mockSetCurrentSong).toHaveBeenCalledTimes(1);
+    expect(mockOnPlay).toHaveBeenCalledTimes(1);
+
+    // キューリセット等で null に遷移
+    act(() => {
+      activeTrack = null;
+      rerender(undefined);
+    });
+
+    // 同一曲を再再生
+    act(() => {
+      activeTrack = { mediaId: "song-1" };
+      rerender(undefined);
+    });
+    expect(mockSetCurrentSong).toHaveBeenCalledTimes(2);
+    expect(mockSetQueueState).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      jest.advanceTimersByTime(PLAY_COUNT_DEBOUNCE_MS);
+    });
+    expect(mockOnPlay).toHaveBeenCalledTimes(2);
   });
 });

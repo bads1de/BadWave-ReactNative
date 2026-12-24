@@ -222,6 +222,7 @@ describe("AuthModal", () => {
   it("Google ログイン成功時・キャンセル時に loading を解除する", async () => {
     (GoogleSignin.hasPlayServices as jest.Mock).mockResolvedValueOnce(true);
     (GoogleSignin.signIn as jest.Mock).mockResolvedValueOnce({
+      type: "success",
       data: { idToken: "id-token-1" },
     });
     (signInWithGoogleIdToken as jest.Mock).mockResolvedValueOnce(undefined);
@@ -234,7 +235,26 @@ describe("AuthModal", () => {
       expect(mockSetShowAuthModal).toHaveBeenCalledWith(false);
     });
 
-    // キャンセル時はアラートを出さずに loading 解除
+    jest.clearAllMocks();
+
+    // v13 形式のキャンセル（{ type: "cancelled", data: null }）時は Supabase 呼び出し・アラート・クローズを行わない
+    (GoogleSignin.hasPlayServices as jest.Mock).mockResolvedValueOnce(true);
+    (GoogleSignin.signIn as jest.Mock).mockResolvedValueOnce({
+      type: "cancelled",
+      data: null,
+    });
+
+    fireEvent.press(getByText("Googleでログイン"));
+
+    await waitFor(() => {
+      expect(getByText("ログイン")).toBeTruthy();
+    });
+    expect(signInWithGoogleIdToken).not.toHaveBeenCalled();
+    expect(mockInvalidateQueries).not.toHaveBeenCalled();
+    expect(mockSetShowAuthModal).not.toHaveBeenCalled();
+    expect(alertSpy).not.toHaveBeenCalled();
+
+    // 例外形式のキャンセル時もアラートを出さずに loading 解除
     const cancelErr = Object.assign(new Error("cancelled"), {
       code: statusCodes.SIGN_IN_CANCELLED,
     });
@@ -247,5 +267,25 @@ describe("AuthModal", () => {
       expect(getByText("ログイン")).toBeTruthy();
     });
     expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it("サインアウト時は AuthProvider にクリーンアップを一本化し queryClient.resetQueries を呼ばない", async () => {
+    const useAuthMock = jest.requireMock("@/providers/AuthProvider")
+      .useAuth as jest.Mock;
+    const signOutMock = jest.requireMock("@/actions/auth/signOut")
+      .default as jest.Mock;
+    signOutMock.mockResolvedValueOnce(undefined);
+    useAuthMock.mockReturnValueOnce({
+      session: { user: { id: "user-1", email: "user@example.com" } },
+    });
+
+    const { getByText } = render(<AuthModal />);
+    fireEvent.press(getByText("ログアウト"));
+
+    await waitFor(() => {
+      expect(signOutMock).toHaveBeenCalledTimes(1);
+      expect(mockSetShowAuthModal).toHaveBeenCalledWith(false);
+    });
+    expect(mockResetQueries).not.toHaveBeenCalled();
   });
 });

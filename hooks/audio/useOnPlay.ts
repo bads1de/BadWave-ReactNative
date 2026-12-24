@@ -10,6 +10,8 @@ const SONG_LIST_PATCH_KEYS = [
   [CACHED_QUERIES.songs],
   [CACHED_QUERIES.songsByGenre],
   [CACHED_QUERIES.playlistSongs],
+  [CACHED_QUERIES.likedSongs],
+  [CACHED_QUERIES.downloadedSongs],
   [CACHED_QUERIES.trendsSongs],
   [CACHED_QUERIES.getRecommendations],
 ] as const;
@@ -103,8 +105,12 @@ const useOnPlay = () => {
       // Supabase / SQLite の再生回数を action 経由で更新
       await incrementPlayCount(id);
 
-      // 再生履歴を更新
-      await playHistory.recordPlay(id);
+      // 再生履歴の記録失敗で再生回数キャッシュパッチまでスキップされないよう分離する
+      try {
+        await playHistory.recordPlay(id);
+      } catch (historyError) {
+        console.error("再生履歴の記録中にエラーが発生しました:", historyError);
+      }
 
       await applyPlayCountPatchToCache(queryClient, id);
 

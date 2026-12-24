@@ -1,6 +1,6 @@
 import React from "react";
 import { StyleSheet } from "react-native";
-import { render, fireEvent } from "@testing-library/react-native";
+import { render, fireEvent, within } from "@testing-library/react-native";
 import {
   fireGestureHandler,
   getByGestureTestId,
@@ -156,6 +156,17 @@ describe("SongItem", () => {
       fontWeight: "bold",
       marginBottom: 2,
     });
+  });
+
+  it("フッター（再生数・いいね数・DLアイコン）が絶対配置の textOverlay 内に配置され見切れない", () => {
+    const { getByTestId } = render(
+      <SongItem song={mockSong} onClick={jest.fn()} isOnline={true} />
+    );
+
+    const textOverlay = getByTestId("song-title-button");
+    expect(within(textOverlay).getByText("100")).toBeTruthy();
+    expect(within(textOverlay).getByText("50")).toBeTruthy();
+    expect(within(textOverlay).getByTestId("download-status-icon")).toBeTruthy();
   });
 });
 

@@ -33,6 +33,18 @@ describe("getSongsByTitle", () => {
     expect(mockLimit).toHaveBeenCalledWith(SUPABASE_LIST_LIMIT);
   });
 
+  it("検索語に含まれる LIKE ワイルドカード (%, _) とバックスラッシュをエスケープする", async () => {
+    mockLimit.mockResolvedValueOnce({ data: [], error: null });
+    mockOrder.mockReturnValue({ limit: mockLimit });
+    mockIlike.mockReturnValue({ order: mockOrder });
+    mockSelect.mockReturnValue({ ilike: mockIlike });
+    mockFrom.mockReturnValue({ select: mockSelect });
+
+    await getSongsByTitle("50%_off\\test");
+
+    expect(mockIlike).toHaveBeenCalledWith("title", "%50\\%\\_off\\\\test%");
+  });
+
   it("エラーが発生した場合", async () => {
     mockLimit.mockResolvedValueOnce({
       data: null,

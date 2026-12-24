@@ -6,6 +6,7 @@ import {
 } from "@/lib/db/songColumns";
 import Song from "@/types";
 import { runQuery } from "@/lib/utils/supabaseQuery";
+import { escapeLikePattern } from "@/lib/utils/postgrest";
 
 /**
  * タイトルで曲を検索する
@@ -26,7 +27,7 @@ const getSongsByTitle = async (title: string): Promise<Song[]> => {
       supabase
         .from(SUPABASE_TABLES.songs)
         .select(SUPABASE_SONG_LIST_COLUMNS)
-        .ilike("title", `%${title}%`)
+        .ilike("title", `%${escapeLikePattern(title)}%`)
         .order("created_at", { ascending: false })
         .limit(SUPABASE_LIST_LIMIT),
     { purpose: "read" },

@@ -109,27 +109,65 @@ describe("AuthProvider", () => {
       expect(authChangeHandler).toBeDefined();
     });
 
+    const callOrder: string[] = [];
+    const cancelSpy = jest
+      .spyOn(queryClient, "cancelQueries")
+      .mockImplementation(async () => {
+        callOrder.push("cancel");
+      });
+    const removeSpy = jest
+      .spyOn(queryClient, "removeQueries")
+      .mockImplementation(() => {
+        callOrder.push("remove");
+      });
+
     await act(async () => {
       authChangeHandler?.("SIGNED_OUT", null);
     });
 
     expect(clearUserLocalData).toHaveBeenCalledTimes(1);
     expect(storage.delete).toHaveBeenCalledWith(SYNC_STORAGE_KEY);
-    expect(queryClient.getQueryData([CACHED_QUERIES.playlists])).toBeUndefined();
-    expect(
-      queryClient.getQueryData([CACHED_QUERIES.likedSongs, "user-1"]),
-    ).toBeUndefined();
-    expect(
-      queryClient.getQueryData([
-        CACHED_QUERIES.likedSongs,
-        "user-1",
-        "status",
-        "song-1",
-      ]),
-    ).toBeUndefined();
-    expect(queryClient.getQueryData([CACHED_QUERIES.songs])).toEqual([
-      { id: "keep-song" },
-    ]);
+    expect(storage.delete).toHaveBeenCalledWith("TANSTACK_QUERY_CACHE");
+    expect(callOrder[0]).toBe("cancel");
+    expect(callOrder).toContain("remove");
+    expect(cancelSpy).toHaveBeenCalled();
+    expect(removeSpy).toHaveBeenCalled();
+    cancelSpy.mockRestore();
+    removeSpy.mockRestore();
+  });
+
+  it("onAuthStateChange が先に発火した場合、遅れて解決した古い getSession() でセッションを巻き戻さない", async () => {
+    let resolveGetSession!: (val: any) => void;
+    let authChangeHandler: ((event: string, session: any) => void) | undefined;
+
+    supabase.auth.getSession.mockReturnValue(
+      new Promise((resolve) => {
+        resolveGetSession = resolve;
+      }),
+    );
+    supabase.auth.onAuthStateChange.mockImplementation((cb: any) => {
+      authChangeHandler = cb;
+      return {
+        data: {
+          subscription: { unsubscribe: jest.fn() },
+        },
+      };
+    });
+
+    const staleSession = { access_token: "stale", user: { id: "user-old" } };
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await act(async () => {
+      authChangeHandler?.("SIGNED_OUT", null);
+    });
+    expect(result.current.session).toBeNull();
+
+    await act(async () => {
+      resolveGetSession({ data: { session: staleSession }, error: null });
+      await Promise.resolve();
+    });
+
+    expect(result.current.session).toBeNull();
   });
 
   it("skips duplicate setSession and user query invalidation on INITIAL_SESSION with same token and user id", async () => {

@@ -120,6 +120,21 @@ describe("PlayerService", () => {
 
       expect(result).toBe(true);
     });
+
+    it("getPlaybackState が 'idle' を返しても二重呼び出し以外の setupPlayer エラーは握り潰さず reject する", async () => {
+      const errSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+      (TrackPlayer.setupPlayer as jest.Mock).mockImplementation(() => {
+        throw new Error("Setup failed");
+      });
+      // @rntp/player v5 の Android/iOS は未初期化でも例外を投げず "idle" を返す
+      (TrackPlayer.getPlaybackState as jest.Mock).mockReturnValue("idle");
+
+      await expect(setupPlayer()).rejects.toThrow(
+        "プレイヤーのセットアップに失敗しました",
+      );
+      expect(TrackPlayer.setCommands).not.toHaveBeenCalled();
+      errSpy.mockRestore();
+    });
   });
 
   describe("ensurePlayerSetup", () => {

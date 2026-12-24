@@ -6,6 +6,7 @@ import * as SplashScreen from "expo-splash-screen";
 
 let mockInitializerReady = true;
 const mockSyncMount = jest.fn();
+const mockAuthMount = jest.fn();
 
 jest.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: ({ children }: { children: React.ReactNode }) => (
@@ -41,9 +42,10 @@ jest.mock("@/providers/QueryProvider", () => ({
 }));
 
 jest.mock("@/providers/AuthProvider", () => ({
-  AuthProvider: ({ children }: { children: React.ReactNode }) => (
-    <>{children}</>
-  ),
+  AuthProvider: ({ children }: { children: React.ReactNode }) => {
+    mockAuthMount();
+    return <>{children}</>;
+  },
 }));
 
 jest.mock("@/providers/AppInitializerProvider", () => ({
@@ -136,5 +138,27 @@ describe("RootLayout", () => {
       Jost_700Bold: expect.anything(),
     });
     expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("AppInitializerProvider 完了前（DB マイグレーション前）は AuthProvider をマウントしない", () => {
+    mockInitializerReady = false;
+    render(<RootLayout />);
+
+    expect(mockAuthMount).not.toHaveBeenCalled();
+  });
+
+  it("onReady が発火しないまま 10 秒経過した場合は安全弁で SplashScreen.hideAsync() を呼ぶ", () => {
+    jest.useFakeTimers();
+    try {
+      mockInitializerReady = false;
+      render(<RootLayout />);
+
+      expect(SplashScreen.hideAsync).not.toHaveBeenCalled();
+
+      jest.advanceTimersByTime(10000);
+      expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

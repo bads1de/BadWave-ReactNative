@@ -15,7 +15,10 @@ const ToastConfig = {
         end={{ x: 1, y: 1 }}
       >
         <CheckCircle2 size={24} color={COLORS.text} />
-        <Text style={styles.text}>{props.text1}</Text>
+        <View style={styles.textContainer}>
+          <Text style={styles.text}>{props.text1}</Text>
+          {props.text2 ? <Text style={styles.subText}>{props.text2}</Text> : null}
+        </View>
       </LinearGradient>
     </View>
   ),
@@ -29,7 +32,10 @@ const ToastConfig = {
         end={{ x: 1, y: 1 }}
       >
         <AlertCircle size={24} color={COLORS.text} />
-        <Text style={styles.text}>{props.text1}</Text>
+        <View style={styles.textContainer}>
+          <Text style={styles.text}>{props.text1}</Text>
+          {props.text2 ? <Text style={styles.subText}>{props.text2}</Text> : null}
+        </View>
       </LinearGradient>
     </View>
   ),
@@ -45,7 +51,10 @@ const ToastConfig = {
         end={{ x: 1, y: 1 }}
       >
         <Info size={24} color={COLORS.text} />
-        <Text style={styles.text}>{props.text1}</Text>
+        <View style={styles.textContainer}>
+          <Text style={styles.text}>{props.text1}</Text>
+          {props.text2 ? <Text style={styles.subText}>{props.text2}</Text> : null}
+        </View>
       </LinearGradient>
     </View>
   ),
@@ -72,11 +81,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
+  textContainer: {
+    flex: 1,
+    gap: 2,
+  },
   text: {
     color: COLORS.text,
     fontSize: 14,
     fontWeight: "600",
-    flexShrink: 1,
+  },
+  subText: {
+    color: COLORS.text,
+    fontSize: 12,
+    opacity: 0.9,
   },
 });
 

@@ -103,9 +103,13 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
 
     return safeAsyncOperation(
       async () => {
+        const generation = nextQueueUpdateGeneration();
         await ensurePlayerSetup();
-        const currentTrack = TrackPlayer.getActiveMediaItem();
+        if (!isLatestQueueUpdateGeneration(generation)) {
+          return false;
+        }
 
+        const currentTrack = TrackPlayer.getActiveMediaItem();
         if (!currentTrack) {
           return false;
         }
@@ -114,26 +118,37 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
         const storeQueue = getQueueState().queue;
         const queue =
           storeQueue.length > 0 ? storeQueue : TrackPlayer.getQueue();
+
+        // activeIndex が不正な状態でネイティブキューへ追記すると乖離するため中断する
+        const activeIndex = TrackPlayer.getActiveMediaItemIndex();
+        if (
+          activeIndex === null ||
+          activeIndex < 0 ||
+          activeIndex >= queue.length
+        ) {
+          return false;
+        }
+
         updateQueueState(() => ({ originalQueue: [...queue] }));
 
-        // 現在の曲を除外してシャッフル
+        // 重複 mediaId を誤削除しないよう activeIndex の 1 件のみを除外してシャッフル
+        const activeTrackItem = queue[activeIndex];
         const remainingTracks = queue.filter(
-          (track) => track.mediaId !== currentTrack.mediaId,
+          (_, index) => index !== activeIndex,
         );
 
         // シャッフルする
         const shuffledTracks = shuffleArray(remainingTracks);
 
         // キューをクリアして再構築（activeIndex より前と後の両方を除去）
-        const activeIndex = TrackPlayer.getActiveMediaItemIndex();
         removeUpcomingTracks(queue.length);
-        if (activeIndex !== null && activeIndex > 0) {
+        if (activeIndex > 0) {
           TrackPlayer.removeMediaItems(0, activeIndex);
         }
         TrackPlayer.addMediaItems(shuffledTracks);
 
         // シャッフルされたキューを保存
-        const newQueue = [currentTrack, ...shuffledTracks];
+        const newQueue = [activeTrackItem, ...shuffledTracks];
 
         // キューの状態を更新
         updateQueueState(() => ({
@@ -156,7 +171,12 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
 
     return safeAsyncOperation(
       async () => {
+        const generation = nextQueueUpdateGeneration();
         await ensurePlayerSetup();
+        if (!isLatestQueueUpdateGeneration(generation)) {
+          return false;
+        }
+
         const currentTrack = TrackPlayer.getActiveMediaItem();
         const currentQueueState = getQueueState();
 
@@ -164,10 +184,22 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
           return false;
         }
 
-        // 現在の曲のインデックスを取得
-        const currentIndex = currentQueueState.originalQueue.findIndex(
-          (track) => track.mediaId === currentTrack.mediaId,
-        );
+        const activeIndex = TrackPlayer.getActiveMediaItemIndex();
+        // 重複 mediaId の出現位置を正確に復元するため、まずシャッフル時に保持した要素参照で検索する
+        const activeQueueTrack =
+          activeIndex !== null &&
+          activeIndex >= 0 &&
+          activeIndex < currentQueueState.queue.length
+            ? currentQueueState.queue[activeIndex]
+            : undefined;
+        let currentIndex = activeQueueTrack
+          ? currentQueueState.originalQueue.indexOf(activeQueueTrack)
+          : -1;
+        if (currentIndex === -1) {
+          currentIndex = currentQueueState.originalQueue.findIndex(
+            (track) => track.mediaId === currentTrack.mediaId,
+          );
+        }
 
         // 現在の曲が見つからなかった場合は何もしない
         if (currentIndex === -1) {
@@ -175,12 +207,13 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
         }
 
         // 現在の曲より後の曲をキューに追加
+        const currentOriginalTrack =
+          currentQueueState.originalQueue[currentIndex];
         const remainingTracks = currentQueueState.originalQueue.slice(
           currentIndex + 1,
         );
 
         // キューをクリアして再構築（activeIndex より前と後の両方を除去して JS ストアと整合させる）
-        const activeIndex = TrackPlayer.getActiveMediaItemIndex();
         removeUpcomingTracks(
           currentQueueState.queue.length > 0
             ? currentQueueState.queue.length
@@ -191,8 +224,8 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
         }
         TrackPlayer.addMediaItems(remainingTracks);
 
-        // キューの状態を更新
-        const newQueue = [currentTrack, ...remainingTracks];
+        // キューの状態を更新（要素参照を維持）
+        const newQueue = [currentOriginalTrack, ...remainingTracks];
         updateQueueState(() => ({
           queue: newQueue,
           isShuffleEnabled: false,
@@ -213,10 +246,10 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
 
     if (currentQueueState.isShuffleEnabled) {
       const result = await unshuffleQueue();
-      return result !== undefined ? false : currentQueueState.isShuffleEnabled;
+      return result === true ? false : currentQueueState.isShuffleEnabled;
     } else {
       const result = await shuffleQueue();
-      return result !== undefined ? true : currentQueueState.isShuffleEnabled;
+      return result === true ? true : currentQueueState.isShuffleEnabled;
     }
   }, [getQueueState, shuffleQueue, unshuffleQueue]);
 
@@ -357,7 +390,11 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
    */
   const resetQueue = useCallback(async () => {
     return safeAsyncOperation(async () => {
+      const generation = nextQueueUpdateGeneration();
       await ensurePlayerSetup();
+      if (!isLatestQueueUpdateGeneration(generation)) {
+        return false;
+      }
       TrackPlayer.clear();
       resetQueueState();
 

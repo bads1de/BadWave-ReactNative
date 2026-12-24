@@ -14,6 +14,31 @@ describe('lib/supabase.ts', () => {
     jest.clearAllMocks();
   });
 
+  describe('初期化オプション', () => {
+    it('detectSessionInUrl: false と mmkvAdapter を指定して createClient を初期化すること', () => {
+      jest.isolateModules(() => {
+        const { createClient } = require('@supabase/supabase-js');
+        const { mmkvAdapter } = require('@/lib/storage/mmkv-adapter');
+        createClient.mockClear();
+
+        require('@/lib/supabase');
+
+        expect(createClient).toHaveBeenCalledWith(
+          process.env.EXPO_PUBLIC_SUPABASE_URL,
+          process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+          expect.objectContaining({
+            auth: expect.objectContaining({
+              storage: mmkvAdapter,
+              autoRefreshToken: true,
+              persistSession: true,
+              detectSessionInUrl: false,
+            }),
+          }),
+        );
+      });
+    });
+  });
+
   describe('エクスポートされたSupabaseオブジェクト', () => {
     it('supabaseオブジェクトがエクスポートされていること', () => {
       const { supabase } = require('@/lib/supabase');

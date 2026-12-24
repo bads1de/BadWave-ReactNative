@@ -9,15 +9,26 @@ import { useGetPlaylists } from "@/hooks/data/useGetPlaylists";
 import { useGetLikedSongs } from "@/hooks/data/useGetLikedSongs";
 import { useStorageInfo } from "@/hooks/common/useStorageInfo";
 import { useRouter } from "expo-router";
+import { useHeaderStore } from "@/hooks/stores/useHeaderStore";
 import signOutAction from "@/actions/auth/signOut";
 import { ROUTES } from "@/constants";
 import { AUTH_ERRORS } from "@/constants/errorMessages";
 import { THEMES } from "@/constants/ThemeColors";
 
 // Mocks
+const mockSetShowHeader = jest.fn();
+jest.mock("@/hooks/stores/useHeaderStore", () => ({
+  useHeaderStore: jest.fn((selector) =>
+    selector({ setShowHeader: mockSetShowHeader }),
+  ),
+}));
 jest.mock("@/hooks/stores/useThemeStore");
 jest.mock("expo-router", () => ({
   useRouter: jest.fn(),
+  useFocusEffect: jest.fn((effect) => {
+    const React = require("react");
+    React.useEffect(() => effect(), [effect]);
+  }),
 }));
 jest.mock("@/actions/auth/signOut", () => ({
   __esModule: true,
@@ -93,6 +104,15 @@ describe("AccountScreen", () => {
     const { getByText } = render(<AccountScreen />);
     expect(getByText("Account")).toBeTruthy();
     expect(getByText("Test User")).toBeTruthy();
+  });
+
+  it("フォーカス時にグローバルヘッダーを隠し、離脱時に復帰させる", () => {
+    const { unmount } = render(<AccountScreen />);
+    expect(mockSetShowHeader).toHaveBeenCalledWith(false);
+    expect(useHeaderStore).toHaveBeenCalled();
+
+    unmount();
+    expect(mockSetShowHeader).toHaveBeenLastCalledWith(true);
   });
 
   it("renders theme selector", () => {

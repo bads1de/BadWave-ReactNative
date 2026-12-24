@@ -39,7 +39,7 @@ config.transformer.getTransformOptions = async (
 
 const MATERIAL_SYMBOLS_STUB = path.resolve(
   __dirname,
-  "lib/stubs/materialSymbolsStub.js",
+  "lib/stubs/materialSymbolsStub.ts",
 );
 
 const defaultResolveRequest = config.resolver.resolveRequest;

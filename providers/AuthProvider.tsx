@@ -18,6 +18,7 @@ import { supabase } from "@/lib/supabase";
 import { useQueryClient } from "@tanstack/react-query";
 import { CACHED_QUERIES, SYNC_STORAGE_KEY } from "@/constants";
 import { storage } from "@/lib/storage/mmkv-storage";
+import { mmkvPersister } from "@/lib/storage/mmkv-persister";
 import { clearUserLocalData } from "@/actions/auth/clearUserLocalData";
 import { subscribeAppStateChange } from "@/hooks/common/useAppState";
 
@@ -64,12 +65,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let isMounted = true;
+    let hasReceivedAuthEvent = false;
     let lastUserId: string | null = null;
 
     supabase.auth
       .getSession()
       .then(({ data: { session: currentSession } }) => {
-        if (!isMounted) return;
+        if (!isMounted || hasReceivedAuthEvent) return;
         if (currentSession?.user?.id) {
           lastUserId = currentSession.user.id;
         }
@@ -84,6 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, newSession) => {
+      hasReceivedAuthEvent = true;
       const nextUserId = newSession?.user?.id ?? null;
       const isAccountSwitch =
         lastUserId !== null && nextUserId !== null && lastUserId !== nextUserId;
@@ -94,9 +97,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
 
       // サインアウト時および SIGNED_OUT を挟まないアカウント切替時には
-      // 前ユーザー固有のローカルDB・同期クールダウン・React Queryキャッシュを削除する
+      // 前ユーザー固有のローカルDB・同期クールダウン・永続/メモリキャッシュを削除する
       if (shouldClearUserData) {
         storage.delete(SYNC_STORAGE_KEY);
+        void Promise.resolve(mmkvPersister.removeClient()).catch(() => {});
         void clearUserLocalData().catch((cleanupError) => {
           console.warn(
             `Failed to clear local user data on ${event}:`,
@@ -104,6 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           );
         });
         for (const key of USER_QUERY_KEYS) {
+          void queryClient.cancelQueries({ queryKey: [key] });
           queryClient.removeQueries({ queryKey: [key] });
         }
       }

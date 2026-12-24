@@ -19,7 +19,8 @@
         "foregroundImage": "./assets/images/logo.png",
         "backgroundColor": "#ffffff"
       },
-      "package": "com.s3xmaxman.badwave"
+      "package": "com.s3xmaxman.badwave",
+      "allowBackup": false
     },
     "web": {
       "bundler": "metro",

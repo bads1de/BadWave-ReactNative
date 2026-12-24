@@ -113,6 +113,7 @@ describe("useAudioPlayer", () => {
 
       let activeTrack: any = null;
       TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
+      TrackPlayer.useIsPlaying.mockReturnValue(true);
       usePlayerState.mockReturnValue({
         songMap: { [song.id]: song },
       });
@@ -184,6 +185,7 @@ describe("useAudioPlayer", () => {
 
       let activeTrack: any = null;
       TrackPlayer.useActiveMediaItem.mockImplementation(() => activeTrack);
+      TrackPlayer.useIsPlaying.mockReturnValue(true);
       usePlayerState.mockReturnValue({
         songMap: { [song.id]: song },
       });

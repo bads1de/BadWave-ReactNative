@@ -36,6 +36,14 @@ describe("getPlaylistsByTitle", () => {
     expect(mockLimit).toHaveBeenCalledWith(SUPABASE_LIST_LIMIT);
   });
 
+  it("検索語に含まれる LIKE ワイルドカード (%, _) とバックスラッシュをエスケープする", async () => {
+    mockLimit.mockResolvedValueOnce({ data: [], error: null });
+
+    await getPlaylistsByTitle("50%_off\\test");
+
+    expect(mockIlike).toHaveBeenCalledWith("title", "%50\\%\\_off\\\\test%");
+  });
+
   it("エラーが発生した場合は reject する", async () => {
     mockLimit.mockResolvedValueOnce({
       data: null,

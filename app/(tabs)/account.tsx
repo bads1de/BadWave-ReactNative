@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
   View,
   Text,
@@ -9,7 +9,7 @@ import {
   ActivityIndicator,
   Alert,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import {
   Download,
   HardDrive,
@@ -25,6 +25,7 @@ import Constants from "expo-constants";
 import signOutAction from "@/actions/auth/signOut";
 import { useUser } from "@/hooks/data/useUser";
 import { useThemeStore } from "@/hooks/stores/useThemeStore";
+import { useHeaderStore } from "@/hooks/stores/useHeaderStore";
 import { THEMES, ThemeType } from "@/constants/ThemeColors";
 import { useGetPlaylists } from "@/hooks/data/useGetPlaylists";
 import { useGetLikedSongs } from "@/hooks/data/useGetLikedSongs";
@@ -54,7 +55,17 @@ export default function AccountScreen() {
   const colors = useThemeStore((state) => state.colors);
   const currentTheme = useThemeStore((state) => state.currentTheme);
   const setTheme = useThemeStore((state) => state.setTheme);
+  const setShowHeader = useHeaderStore((state) => state.setShowHeader);
   const bottomPadding = useContentBottomPadding();
+
+  useFocusEffect(
+    useCallback(() => {
+      setShowHeader(false);
+      return () => {
+        setShowHeader(true);
+      };
+    }, [setShowHeader]),
+  );
 
   // 実データの取得
   const { playlists } = useGetPlaylists(userId);

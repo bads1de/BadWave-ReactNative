@@ -234,4 +234,57 @@ describe("useOnPlay", () => {
     expect(mockRecordPlay).not.toHaveBeenCalled();
     errorSpy.mockRestore();
   });
+
+  it("likedSongs と downloadedSongs のキャッシュも再生回数パッチする", async () => {
+    const song1 = { id: "song-1", title: "Song 1", count: "3" };
+    queryClient.setQueryData([CACHED_QUERIES.likedSongs, "u1"], [song1]);
+    queryClient.setQueryData([CACHED_QUERIES.downloadedSongs], [song1]);
+
+    const { result } = renderHook(() => useOnPlay(), {
+      wrapper: createWrapper(),
+    });
+
+    let outcome = false;
+    await act(async () => {
+      outcome = await result.current("song-1");
+    });
+
+    expect(outcome).toBe(true);
+    expect(
+      queryClient.getQueryData<any[]>([CACHED_QUERIES.likedSongs, "u1"])?.[0]
+        .count,
+    ).toBe("4");
+    expect(
+      queryClient.getQueryData<any[]>([CACHED_QUERIES.downloadedSongs])?.[0]
+        .count,
+    ).toBe("4");
+  });
+
+  it("playHistory.recordPlay が失敗しても再生回数キャッシュパッチを実行し true を返す", async () => {
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const song1 = { id: "song-1", title: "Song 1", count: "5" };
+    queryClient.setQueryData([CACHED_QUERIES.song, "local", "song-1"], song1);
+    queryClient.setQueryData([CACHED_QUERIES.songs, "local"], [song1]);
+    mockRecordPlay.mockRejectedValueOnce(new Error("history error"));
+
+    const { result } = renderHook(() => useOnPlay(), {
+      wrapper: createWrapper(),
+    });
+
+    let outcome = false;
+    await act(async () => {
+      outcome = await result.current("song-1");
+    });
+
+    expect(outcome).toBe(true);
+    expect(
+      queryClient.getQueryData<any>([CACHED_QUERIES.song, "local", "song-1"])
+        ?.count,
+    ).toBe("6");
+    expect(
+      queryClient.getQueryData<any[]>([CACHED_QUERIES.songs, "local"])?.[0]
+        .count,
+    ).toBe("6");
+    errorSpy.mockRestore();
+  });
 });

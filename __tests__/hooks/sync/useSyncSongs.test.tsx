@@ -171,6 +171,67 @@ describe("useSyncSongs", () => {
     expect(mockRun).toHaveBeenCalledTimes(3);
   });
 
+  it("songs 同期完了時に INNER JOIN 依存の likedSongs / playlistSongs / trendsSongs / getRecommendations も無効化する", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+
+    supabase.from = jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        order: jest.fn().mockResolvedValue({
+          data: [
+            {
+              id: "1",
+              user_id: "u1",
+              title: "Song 1",
+              author: "A1",
+              song_path: "s1",
+              image_path: "i1",
+              created_at: "2024-01-01",
+            },
+          ],
+          error: null,
+        }),
+      }),
+    });
+    db.insert.mockReturnValue({
+      values: jest.fn().mockReturnValue({
+        onConflictDoUpdate: jest.fn(() => ({
+          run: jest.fn(() => ({ changes: 1, lastInsertRowId: 0 })),
+        })),
+      }),
+    });
+
+    const { result } = renderHook(() => useSyncSongs(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    });
+
+    await act(async () => {
+      await result.current.triggerSync();
+    });
+
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["songs", "local"],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["likedSongs"],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["playlistSongs"],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["trendsSongs"],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["getRecommendations"],
+    });
+  });
+
   it("should handle supabase error", async () => {
     const mockFrom = jest.fn().mockReturnValue({
       select: jest.fn().mockReturnValue({
