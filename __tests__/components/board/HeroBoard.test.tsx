@@ -16,21 +16,6 @@ jest.mock("expo-image", () => {
 });
 jest.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
 jest.mock("expo-router", () => ({ useRouter: jest.fn() }));
-jest.mock("expo-haptics", () => ({
-  selectionAsync: jest.fn(),
-  notificationAsync: jest.fn(),
-  impactAsync: jest.fn(),
-  NotificationFeedbackType: {
-    Success: "success",
-    Warning: "warning",
-    Error: "error",
-  },
-  ImpactFeedbackStyle: {
-    Light: "light",
-    Medium: "medium",
-    Heavy: "heavy",
-  },
-}));
 
 // Mock for react-native-reanimated with callback support
 jest.mock("react-native-reanimated", () => {

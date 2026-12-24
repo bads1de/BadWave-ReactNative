@@ -29,16 +29,6 @@ jest.mock("react-native-toast-message", () => ({ show: jest.fn() }));
 jest.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
 jest.spyOn(Alert, "alert");
 
-jest.mock("expo-haptics", () => ({
-  impactAsync: jest.fn(),
-  notificationAsync: jest.fn(),
-  ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
-  NotificationFeedbackType: {
-    Success: "success",
-    Warning: "warning",
-    Error: "error",
-  },
-}));
 jest.mock("@/hooks/stores/useThemeStore", () => ({
   useThemeStore: jest.fn(() => ({
     colors: {

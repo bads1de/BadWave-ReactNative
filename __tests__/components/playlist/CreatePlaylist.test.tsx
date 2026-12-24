@@ -23,10 +23,6 @@ jest.mock("react-native-toast-message", () => ({
   show: jest.fn(),
 }));
 jest.spyOn(Alert, "alert");
-jest.mock("expo-haptics", () => ({
-  impactAsync: jest.fn(),
-  ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
-}));
 jest.mock("@/hooks/stores/useThemeStore", () => ({
   useThemeStore: jest.fn(() => ({
     colors: {

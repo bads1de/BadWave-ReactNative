@@ -7,13 +7,6 @@ import { useAuth } from "@/providers/AuthProvider";
 import { useMutatePlaylist } from "@/hooks/mutations/useMutatePlaylist";
 
 // Mock dependencies
-jest.mock("expo-haptics", () => ({
-  impactAsync: jest.fn(),
-  notificationAsync: jest.fn(),
-  ImpactFeedbackStyle: { Medium: "medium", Light: "light" },
-  NotificationFeedbackType: { Success: "success" },
-}));
-
 jest.mock("lucide-react-native", () => {
   const React = require("react");
   const { View } = require("react-native");

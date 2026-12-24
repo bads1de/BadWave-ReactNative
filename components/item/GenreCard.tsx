@@ -97,17 +97,15 @@ const GenreCardInner: React.FC<GenreCardProps> = ({ genre }) => {
   });
 
   const handlePressIn = () => {
-    "worklet";
-    scale.value = withSpring(0.95, SPRING_CONFIG.snappy);
-    glowOpacity.value = withTiming(0.6, { duration: ANIMATION_DURATION.fast });
-    translateY.value = withSpring(5, SPRING_CONFIG.snappy);
+    scale.set(withSpring(0.95, SPRING_CONFIG.snappy));
+    glowOpacity.set(withTiming(0.6, { duration: ANIMATION_DURATION.fast }));
+    translateY.set(withSpring(5, SPRING_CONFIG.snappy));
   };
 
   const handlePressOut = () => {
-    "worklet";
-    scale.value = withSpring(1, SPRING_CONFIG.snappy);
-    glowOpacity.value = withTiming(0.3, { duration: ANIMATION_DURATION.normal });
-    translateY.value = withSpring(0, SPRING_CONFIG.snappy);
+    scale.set(withSpring(1, SPRING_CONFIG.snappy));
+    glowOpacity.set(withTiming(0.3, { duration: ANIMATION_DURATION.normal }));
+    translateY.set(withSpring(0, SPRING_CONFIG.snappy));
   };
 
   const handlePress = () => {

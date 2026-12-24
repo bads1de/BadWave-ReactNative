@@ -27,15 +27,13 @@ function AddPlaylist({
 
   // 閉じるアニメーション完了後にマウントを解除するための遅延
   useEffect(() => {
-    if (modalOpen) {
-      setShouldRender(true);
-    } else {
+    if (!modalOpen && shouldRender) {
       const timeout = setTimeout(() => {
         setShouldRender(false);
       }, 300);
       return () => clearTimeout(timeout);
     }
-  }, [modalOpen]);
+  }, [modalOpen, shouldRender]);
 
   const handleCloseModal = () => {
     setModalOpen(false);
@@ -58,6 +56,7 @@ function AddPlaylist({
       });
       return;
     }
+    setShouldRender(true);
     setModalOpen(true);
   };
 
