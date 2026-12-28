@@ -16,6 +16,7 @@ const initialQueueState: QueueState = {
   songMap: {},
   lastProcessedTrackId: null,
   currentSongId: null,
+  activeIndex: null,
   context: {
     type: null,
   },

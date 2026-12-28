@@ -8,6 +8,7 @@ import {
   PLAYLIST_UPSERT_CHUNK_SIZE,
   PLAYLIST_SONG_UPSERT_CHUNK_SIZE,
 } from "@/lib/db/batchUtils";
+import { createPaginatedResult } from "@/test-utils/supabasePaginationMock";
 
 jest.mock("drizzle-orm", () => {
   const actual = jest.requireActual("drizzle-orm");
@@ -149,14 +150,26 @@ function createTxMocks({
   };
 }
 
-function mockRemotePlaylistsResponse(remotePlaylists: unknown[]) {
+function mockRemotePlaylistsResponse(remotePlaylists: any[]) {
+  const playlistRows = remotePlaylists.map(({ playlist_songs: _songs, ...p }) => p);
+  const songRows = remotePlaylists.flatMap((p) => p.playlist_songs ?? []);
+  const playlistBuilder = createPaginatedResult(playlistRows);
   supabase.from = jest.fn().mockImplementation((table: string) => {
     if (table === "playlists") {
       return {
         select: jest.fn().mockReturnValue({
-          eq: jest.fn().mockResolvedValue({
-            data: remotePlaylists,
-            error: null,
+          eq: jest.fn().mockReturnValue({ order: playlistBuilder.order }),
+        }),
+      };
+    }
+    if (table === "playlist_songs") {
+      return {
+        select: jest.fn().mockReturnValue({
+          in: jest.fn((_column: string, playlistIds: string[]) => {
+            const filtered = songRows.filter((row) =>
+              playlistIds.includes(row.playlist_id),
+            );
+            return { order: createPaginatedResult(filtered).order };
           }),
         }),
       };
@@ -419,12 +432,12 @@ describe("useSyncPlaylists", () => {
   });
 
   it("should handle supabase error for playlists", async () => {
+    const builder = createPaginatedResult<unknown>(null, {
+      message: "Network error",
+    });
     supabase.from = jest.fn().mockReturnValue({
       select: jest.fn().mockReturnValue({
-        eq: jest.fn().mockResolvedValue({
-          data: null,
-          error: { message: "Network error" },
-        }),
+        eq: jest.fn().mockReturnValue({ order: builder.order }),
       }),
     });
 

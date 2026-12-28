@@ -10,7 +10,10 @@ import {
 } from "@/lib/db/batchUtils";
 import { CACHED_QUERIES, SUPABASE_TABLES } from "@/constants";
 import { queryKeys } from "@/constants/queryKeys";
-import { runQuery } from "@/lib/utils/supabaseQuery";
+import {
+  fetchAllRows,
+  throwIfSyncAborted,
+} from "@/lib/utils/fetchAllRows";
 import { useSyncBase } from "./useSyncBase";
 
 /**
@@ -21,18 +24,21 @@ import { useSyncBase } from "./useSyncBase";
 export function useSyncLikedSongs(userId?: string) {
   return useSyncBase({
     queryKey: [CACHED_QUERIES.likedSongs, "sync", userId],
-    queryFn: async () => {
+    queryFn: async (signal) => {
       if (!userId) {
         return { synced: 0, skipped: true };
       }
 
-      const remoteLikes = await runQuery(
-        async () =>
+      const remoteLikes = await fetchAllRows(
+        (from, to) =>
           supabase
             .from(SUPABASE_TABLES.likedSongsRegular)
             .select("song_id, created_at")
-            .eq("user_id", userId),
-        { purpose: "read" },
+            .eq("user_id", userId)
+            .order("created_at", { ascending: true })
+            .order("song_id", { ascending: true })
+            .range(from, to),
+        { signal },
       );
 
       if (!remoteLikes) {
@@ -40,6 +46,7 @@ export function useSyncLikedSongs(userId?: string) {
       }
 
       if (remoteLikes.length === 0) {
+        throwIfSyncAborted(signal);
         db.transaction((tx) => {
           tx.delete(likedSongs).where(eq(likedSongs.userId, userId)).run();
         });
@@ -54,6 +61,7 @@ export function useSyncLikedSongs(userId?: string) {
       }));
       const remoteSongIds = remoteLikes.map((like) => like.song_id);
 
+      throwIfSyncAborted(signal);
       db.transaction((tx) => {
         const existingRows = tx
           .select({ songId: likedSongs.songId })

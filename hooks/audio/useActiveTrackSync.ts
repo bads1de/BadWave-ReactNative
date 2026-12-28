@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { useActiveMediaItem, useIsPlaying } from "@rntp/player";
+import TrackPlayer, {
+  Event,
+  useActiveMediaItem,
+  useIsPlaying,
+} from "@rntp/player";
 import Song from "@/types";
 import getLocalSongById from "@/actions/song/getLocalSongById";
 import useOnPlay from "@/hooks/audio/useOnPlay";
@@ -8,6 +12,12 @@ import { useQueueStore } from "@/hooks/audio/TrackPlayer/useQueueStore";
 import type { QueueState } from "@/hooks/audio/TrackPlayer/types";
 
 export const PLAY_COUNT_DEBOUNCE_MS = 3000;
+
+function normalizeActiveIndex(index: unknown): number | null {
+  return typeof index === "number" && Number.isInteger(index) && index >= 0
+    ? index
+    : null;
+}
 
 /**
  * アクティブトラックの変更を監視し、currentSong・キュー状態・再生回数を1箇所で同期するフック
@@ -29,6 +39,7 @@ export function useActiveTrackSync(
   const setCurrentSong = useAudioStore((state) => state.setCurrentSong);
   const storeSetQueueState = useQueueStore((state) => state.setQueueState);
   const queueSongMap = useQueueStore((state) => state.songMap);
+  const queueLength = useQueueStore((state) => state.queue.length);
   const onPlay = useOnPlay();
 
   const applyQueueUpdate = updateQueueState ?? storeSetQueueState;
@@ -39,6 +50,50 @@ export function useActiveTrackSync(
     : undefined;
 
   const [fallbackSong, setFallbackSong] = useState<Song | null>(null);
+
+  // MediaItemTransition の index を JS 側ストアに反映（レンダー中の同期 getter 呼び出しを排除）
+  useEffect(() => {
+    const subscription = TrackPlayer.addEventListener(
+      Event.MediaItemTransition,
+      (event) => {
+        applyQueueUpdate(() => ({
+          activeIndex: normalizeActiveIndex(event?.index),
+        }));
+      },
+    );
+    return () => {
+      subscription.remove();
+    };
+  }, [applyQueueUpdate]);
+
+  // JS リロード/Fast Refresh 後など、ネイティブキューが残っていて JS ストアだけ空のとき復元する
+  const queueHydratedRef = useRef(false);
+  useEffect(() => {
+    if (!activeMediaId || queueLength > 0 || queueHydratedRef.current) {
+      return;
+    }
+    queueHydratedRef.current = true;
+
+    let nativeQueue: ReturnType<typeof TrackPlayer.getQueue> = [];
+    try {
+      if (typeof TrackPlayer.getQueue === "function") {
+        nativeQueue = TrackPlayer.getQueue();
+      }
+    } catch {
+      nativeQueue = [];
+    }
+    if (nativeQueue.length === 0) {
+      return;
+    }
+
+    applyQueueUpdate((state) => ({
+      queue: nativeQueue,
+      originalQueue:
+        state.isShuffleEnabled && state.originalQueue.length > 0
+          ? state.originalQueue
+          : nativeQueue,
+    }));
+  }, [activeMediaId, queueLength, applyQueueUpdate]);
 
   // JS 側マップ未ヒット時（アプリ再起動後のネイティブ復元など）のみ SQLite から単曲補完する
   useEffect(() => {
@@ -82,6 +137,7 @@ export function useActiveTrackSync(
       lastProcessedTrackIdRef.current = null;
       lastCountedTrackIdRef.current = null;
       initialActiveTrackIdRef.current = null;
+      applyQueueUpdate(() => ({ activeIndex: null }));
       return;
     }
     if (!resolvedSong) return;
@@ -94,10 +150,18 @@ export function useActiveTrackSync(
     lastProcessedTrackIdRef.current = activeMediaId;
     lastCountedTrackIdRef.current = isInitialTrack ? activeMediaId : null;
 
+    let activeIndex: number | null = null;
+    try {
+      activeIndex = normalizeActiveIndex(TrackPlayer.getActiveMediaItemIndex());
+    } catch {
+      activeIndex = null;
+    }
+
     setCurrentSong(resolvedSong);
     applyQueueUpdate(() => ({
       lastProcessedTrackId: resolvedSong.id,
       currentSongId: resolvedSong.id,
+      activeIndex,
     }));
   }, [activeMediaId, resolvedSong, setCurrentSong, applyQueueUpdate]);
 

@@ -17,6 +17,7 @@ export function useDownloadStatus(songId: string) {
     },
     // ダウンロード状態は頻繁に変わらないので、staleTimeを長めに設定
     staleTime: 1000 * 60 * 5, // 5分
+    refetchOnMount: "always",
     networkMode: "always",
   });
 }

@@ -1,12 +1,19 @@
 import TrackPlayer, { Event, PlayerCommand } from "@rntp/player";
 import { setVideoCacheSizeAsync } from "expo-video";
+import { Platform } from "react-native";
 import { VIDEO_CACHE_MAX_SIZE_BYTES } from "@/lib/audio/videoPlayerConfig";
 import {
   setupPlayer,
   ensurePlayerSetup,
   registerPlaybackService,
+  waitForNativePlayerReady,
+  NATIVE_PLAYER_READY_EVENT,
   __resetPlaybackService,
 } from "@/services/PlayerService";
+
+jest.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+}));
 
 jest.mock("@rntp/player", () => ({
   setupPlayer: jest.fn(),
@@ -23,6 +30,7 @@ jest.mock("@rntp/player", () => ({
   Event: {
     PlaybackState: "playback-state",
     PlaybackError: "playback-error",
+    QueueChanged: "event.queue-changed",
     MediaItemTransition: "media-item-transition",
   },
   PlayerCommand: {
@@ -38,6 +46,7 @@ jest.mock("@rntp/player", () => ({
 
 describe("PlayerService", () => {
   beforeEach(() => {
+    (Platform as { OS: string }).OS = "ios";
     jest.clearAllMocks();
     (TrackPlayer.setupPlayer as jest.Mock).mockReset();
     (TrackPlayer.getPlaybackState as jest.Mock).mockReset();
@@ -74,6 +83,29 @@ describe("PlayerService", () => {
         ],
         handling: "hybrid",
       });
+    });
+
+    it("Android ではネイティブ ready 通知まで setCommands を保留し、通知後に完了する", async () => {
+      (Platform as { OS: string }).OS = "android";
+      let readyHandler: (() => void) | undefined;
+      (TrackPlayer.addEventListener as jest.Mock).mockImplementation(
+        (event, handler) => {
+          if (event === NATIVE_PLAYER_READY_EVENT) {
+            readyHandler = handler;
+          }
+          return { remove: jest.fn() };
+        },
+      );
+
+      const setupPromise = setupPlayer();
+
+      expect(TrackPlayer.setupPlayer).toHaveBeenCalledTimes(1);
+      expect(TrackPlayer.setCommands).not.toHaveBeenCalled();
+      expect(readyHandler).toBeDefined();
+
+      readyHandler!();
+      await expect(setupPromise).resolves.toBe(true);
+      expect(TrackPlayer.setCommands).toHaveBeenCalledTimes(1);
     });
 
     it("setVideoCacheSizeAsync が reject しても setupPlayer() は成功する", async () => {
@@ -182,6 +214,49 @@ describe("PlayerService", () => {
       await expect(ensurePlayerSetup()).resolves.toBe(true);
       expect(TrackPlayer.setupPlayer).toHaveBeenCalledTimes(2);
       errSpy.mockRestore();
+    });
+  });
+
+  describe("waitForNativePlayerReady", () => {
+    it("Android では専用 ready イベントを受け取るまで待機し、受信後に true で解決する", async () => {
+      (Platform as { OS: string }).OS = "android";
+      let readyHandler: (() => void) | undefined;
+      const remove = jest.fn();
+      (TrackPlayer.addEventListener as jest.Mock).mockImplementation(
+        (event, handler) => {
+          if (event === NATIVE_PLAYER_READY_EVENT) {
+            readyHandler = handler;
+          }
+          return { remove };
+        },
+      );
+
+      let resolved: boolean | undefined;
+      const readyPromise = waitForNativePlayerReady(1000).then((ready) => {
+        resolved = ready;
+      });
+      await Promise.resolve();
+      expect(resolved).toBeUndefined();
+      expect(readyHandler).toBeDefined();
+
+      readyHandler!();
+      await readyPromise;
+      expect(resolved).toBe(true);
+      expect(remove).toHaveBeenCalledTimes(1);
+    });
+
+    it("イベントを受信できない場合はタイムアウトで false を返し、リスナーを解放する", async () => {
+      jest.useFakeTimers();
+      (Platform as { OS: string }).OS = "android";
+      const remove = jest.fn();
+      (TrackPlayer.addEventListener as jest.Mock).mockReturnValue({ remove });
+
+      const readyPromise = waitForNativePlayerReady(1000);
+      jest.advanceTimersByTime(1000);
+
+      await expect(readyPromise).resolves.toBe(false);
+      expect(remove).toHaveBeenCalledTimes(1);
+      jest.useRealTimers();
     });
   });
 

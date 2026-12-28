@@ -10,6 +10,7 @@ describe("useQueueStore", () => {
       songMap: {},
       lastProcessedTrackId: null,
       currentSongId: null,
+      activeIndex: null,
       context: { type: null },
     });
   });
@@ -22,6 +23,7 @@ describe("useQueueStore", () => {
     expect(result.current.queue).toEqual([]);
     expect(result.current.songMap).toEqual({});
     expect(result.current.currentSongId).toBeNull();
+    expect(result.current.activeIndex).toBeNull();
     expect(result.current.context).toEqual({ type: null });
   });
 

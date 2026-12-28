@@ -3,6 +3,7 @@ import { CACHED_QUERIES } from "@/constants";
 import { useSyncBase } from "./useSyncBase";
 import { upsertSectionCache } from "@/lib/db/sectionCacheUtils";
 import { runQuery } from "@/lib/utils/supabaseQuery";
+import { throwIfSyncAborted } from "@/lib/utils/fetchAllRows";
 
 /**
  * おすすめ曲のIDリストをSupabaseから取得し、sectionCacheに保存する同期フック
@@ -14,7 +15,7 @@ export function useSyncRecommendations(userId?: string) {
 
   return useSyncBase({
     queryKey: [CACHED_QUERIES.getRecommendations, userId, "sync"],
-    queryFn: async () => {
+    queryFn: async (signal) => {
       if (!userId) {
         return { synced: 0, skipped: true };
       }
@@ -36,6 +37,7 @@ export function useSyncRecommendations(userId?: string) {
         return { synced: 0 };
       }
 
+      throwIfSyncAborted(signal);
       const songIds = recData.map((s: { id: string }) => s.id);
       await upsertSectionCache(cacheKey, songIds);
 

@@ -262,6 +262,7 @@ describe("TrackPlayer hooks", () => {
         mockedTrackPlayer.getActiveMediaItem.mockReturnValue(mockTracks[0]);
         mockedTrackPlayer.getQueue.mockReturnValue(mockTracks);
         mockedTrackPlayer.getActiveMediaItemIndex.mockReturnValue(0);
+        useQueueStore.setState({ queue: mockTracks, originalQueue: mockTracks });
       });
 
       it("現在の曲を除いてキューをシャッフルする", async () => {
@@ -352,6 +353,7 @@ describe("TrackPlayer hooks", () => {
         mockedTrackPlayer.getActiveMediaItem.mockReturnValue(dupA2);
         mockedTrackPlayer.getQueue.mockReturnValue(dupQueue);
         mockedTrackPlayer.getActiveMediaItemIndex.mockReturnValue(2);
+        useQueueStore.setState({ queue: dupQueue, originalQueue: dupQueue });
 
         const { result } = renderHook(() => useQueueOperations(setIsPlaying));
 
@@ -429,8 +431,9 @@ describe("TrackPlayer hooks", () => {
     describe("unshuffleQueue", () => {
       beforeEach(() => {
         mockedTrackPlayer.getActiveMediaItem.mockReturnValue(mockTracks[1]);
-        mockedTrackPlayer.getActiveMediaItemIndex.mockReturnValue(0);
+        mockedTrackPlayer.getActiveMediaItemIndex.mockReturnValue(1);
         mockedTrackPlayer.getQueue.mockReturnValue(mockTracks);
+        useQueueStore.setState({ queue: mockTracks });
       });
 
       it("元のキュー順序に戻す", async () => {
@@ -466,6 +469,7 @@ describe("TrackPlayer hooks", () => {
       });
 
       it("現在の曲がoriginalQueueにない場合は失敗する", async () => {
+        useQueueStore.setState({ queue: [] });
         mockedTrackPlayer.getActiveMediaItem.mockReturnValue({
           mediaId: "unknown-song",
           url: "test.mp3",
@@ -546,6 +550,7 @@ describe("TrackPlayer hooks", () => {
         mockedTrackPlayer.getActiveMediaItem.mockReturnValue(mockTracks[0]);
         mockedTrackPlayer.getQueue.mockReturnValue(mockTracks);
         mockedTrackPlayer.getActiveMediaItemIndex.mockReturnValue(0);
+        useQueueStore.setState({ queue: mockTracks, originalQueue: mockTracks });
       });
 
       it("シャッフルが無効な場合は有効にする", async () => {
@@ -744,6 +749,43 @@ describe("TrackPlayer hooks", () => {
     });
 
     describe("addToQueue", () => {
+      it("アクティブ位置より前に挿入した場合、activeIndex を追加件数分シフトする", async () => {
+        mockedUtils.convertToTracks.mockResolvedValueOnce([mockTracks[2]]);
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        act(() => {
+          result.current.updateQueueState(() => ({
+            queue: [mockTracks[0], mockTracks[1]],
+            originalQueue: [mockTracks[0], mockTracks[1]],
+            activeIndex: 1,
+          }));
+        });
+
+        await act(async () => {
+          await result.current.addToQueue([mockSongs[2]], 1);
+        });
+
+        expect(result.current.getQueueState().activeIndex).toBe(2);
+      });
+
+      it("activeIndex が -1 の不正値でも追加時に増加させない", async () => {
+        const { result } = renderHook(() => useQueueOperations(setIsPlaying));
+
+        act(() => {
+          result.current.updateQueueState(() => ({
+            queue: [mockTracks[0]],
+            originalQueue: [mockTracks[0]],
+            activeIndex: -1,
+          }));
+        });
+
+        await act(async () => {
+          await result.current.addToQueue([mockSongs[2]], 0);
+        });
+
+        expect(result.current.getQueueState().activeIndex).toBe(-1);
+      });
+
       it("キューに曲を追加し、同期 TrackPlayer.getQueue() を呼ばず JS 側ストアを更新する", async () => {
         const { result } = renderHook(() => useQueueOperations(setIsPlaying));
 

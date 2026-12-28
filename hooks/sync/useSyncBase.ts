@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { throwIfSyncAborted } from "@/lib/utils/fetchAllRows";
 
 export interface SyncResult {
   synced: number;
@@ -9,8 +10,8 @@ export interface SyncResult {
 interface UseSyncBaseOptions {
   /** 同期用のクエリキー */
   queryKey: readonly unknown[];
-  /** 同期処理の関数 */
-  queryFn: () => Promise<SyncResult>;
+  /** 同期処理の関数（AbortSignal で旧クエリの更新を中断可能） */
+  queryFn: (signal?: AbortSignal) => Promise<SyncResult>;
   /** 同期完了後に無効化するクエリキー (単数) */
   invalidateQueryKey?: readonly unknown[];
   /** 同期完了後に無効化するクエリキー一覧 (複数) */
@@ -49,17 +50,22 @@ export function useSyncBase({
     invalidateKeysRef.current = keysToInvalidate;
   }, [queryFn, keysToInvalidate]);
 
-  const wrappedQueryFn = useCallback(async (): Promise<SyncResult> => {
-    const result = await queryFnRef.current();
-    if (!result.skipped && invalidateKeysRef.current.length > 0) {
-      await Promise.all(
-        invalidateKeysRef.current.map((key) =>
-          queryClient.invalidateQueries({ queryKey: key }),
-        ),
-      );
-    }
-    return result;
-  }, [queryClient]);
+  const wrappedQueryFn = useCallback(
+    async (context?: { signal?: AbortSignal }): Promise<SyncResult> => {
+      const signal = context?.signal;
+      const result = await queryFnRef.current(signal);
+      throwIfSyncAborted(signal);
+      if (!result.skipped && invalidateKeysRef.current.length > 0) {
+        await Promise.all(
+          invalidateKeysRef.current.map((key) =>
+            queryClient.invalidateQueries({ queryKey: key }),
+          ),
+        );
+      }
+      return result;
+    },
+    [queryClient],
+  );
 
   const { data, isFetching, error, refetch } = useQuery({
     queryKey,

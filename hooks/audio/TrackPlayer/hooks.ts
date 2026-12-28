@@ -39,11 +39,16 @@ function buildSongMap(songs: Song[]): Record<string, Song> {
  */
 function removeUpcomingTracks(knownQueueLength?: number): void {
   const activeIndex = TrackPlayer.getActiveMediaItemIndex();
-  const storeLength = useQueueStore.getState().queue.length;
   const queueLength =
-    knownQueueLength ??
-    (storeLength > 0 ? storeLength : TrackPlayer.getQueue().length);
-  if (activeIndex !== null && activeIndex + 1 < queueLength) {
+    knownQueueLength ?? useQueueStore.getState().queue.length;
+  if (
+    activeIndex === null ||
+    activeIndex < 0 ||
+    activeIndex >= queueLength
+  ) {
+    return;
+  }
+  if (activeIndex + 1 < queueLength) {
     TrackPlayer.removeMediaItems(activeIndex + 1, queueLength);
   }
 }
@@ -114,10 +119,11 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
           return false;
         }
 
-        // JS 側ストアを優先参照し、空の場合のみネイティブキューへフォールバック
-        const storeQueue = getQueueState().queue;
-        const queue =
-          storeQueue.length > 0 ? storeQueue : TrackPlayer.getQueue();
+        // JS 側ストアを参照し、空の場合はネイティブキューの同期取得を行わず中断する
+        const queue = getQueueState().queue;
+        if (queue.length === 0) {
+          return false;
+        }
 
         // activeIndex が不正な状態でネイティブキューへ追記すると乖離するため中断する
         const activeIndex = TrackPlayer.getActiveMediaItemIndex();
@@ -153,6 +159,7 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
         // キューの状態を更新
         updateQueueState(() => ({
           queue: newQueue,
+          activeIndex: 0,
           isShuffleEnabled: true,
         }));
 
@@ -228,6 +235,7 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
         const newQueue = [currentOriginalTrack, ...remainingTracks];
         updateQueueState(() => ({
           queue: newQueue,
+          activeIndex: 0,
           isShuffleEnabled: false,
         }));
 
@@ -296,6 +304,7 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
             queue: tracks,
             songMap: buildSongMap(songs),
             currentSongId: tracks[safeStartIndex]?.mediaId || null,
+            activeIndex: safeStartIndex,
             isShuffleEnabled: false,
           }));
 
@@ -362,8 +371,17 @@ export function useQueueOperations(setIsPlaying: (isPlaying: boolean) => void) {
                 ]
               : [...baseQueue, ...tracks];
 
+          const nextActiveIndex =
+            prevState.activeIndex !== null &&
+            prevState.activeIndex >= 0 &&
+            safeIdx !== undefined &&
+            safeIdx <= prevState.activeIndex
+              ? prevState.activeIndex + tracks.length
+              : prevState.activeIndex;
+
           return {
             queue: nextQueue,
+            activeIndex: nextActiveIndex,
             // シャッフル有効時は元の順序を保持したまま追加分だけ末尾へ積む
             originalQueue: prevState.isShuffleEnabled
               ? [...prevState.originalQueue, ...tracks]

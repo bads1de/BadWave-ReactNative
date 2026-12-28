@@ -1,9 +1,9 @@
 # 追加最適化監査レポート・実行計画（badwave-mobile）
 
 - 作成日: 2026-12-19
-- 最終更新: 2026-12-23（Stage 3-E 完了記録を反映・Stage 3 全完了）
+- 最終更新: 2026-12-28（事後監査で判明したネイティブ初期化・同期ページ取得・キャッシュ整合・GC 競合のハードニング修正を反映）
 - 対象リポジトリ: `badwave-mobile`（Expo SDK 57 / React Native 0.86.3）
-- 進捗状況: **Stage 1・Stage 2（2-A / 2-B）・Stage 3（3-A / 3-B / 3-C / 3-D / 3-E）完了** / Stage 4 未着手
+- 進捗状況: **Stage 1〜4 実装・自動検証・Prebuild 設定確認完了 / 2026-12-28 事後ハードニング修正済み** / 実機スモークテスト（および実機確認後の `production` Tree Shaking 展開判断）待ち
 - 前提:
   - **Phase A（JS・アセット中心 / ネイティブ再ビルド不要）は完了済み**
   - **Phase B（[`docs/phase-b-optimization-plan.md`](./phase-b-optimization-plan.md) — 未使用依存整理・Gradle / R8・Prebuild 再生成）は計画済み**
@@ -153,7 +153,7 @@
   - `components/player/PlayerProgress.tsx:22-40`（active `0.2s` / BG `5s`）
   - `components/player/lyric.tsx:204-251, 326-352`（active `0.1s` / BG `5s`）
   - `app/(tabs)/song/[songId].tsx:224-230`
-  - 裏付け: `node_modules/@rntp/player/android/.../TrackPlayerModule.kt:353-385`, `MainThreadMediaController.kt:37-43`
+  - 裏付け: `node_modules/@rntp/player/android/.../TrackPlayerModule.kt` の `getProgress()` / `MainThreadMediaController.kt:37-43`
 - **現状の問題**: Android `@rntp/player` の `getProgress()` は `@ReactMethod(isBlockingSynchronousMethod = true)` + `controller.sync`（`FutureTask.get()`）で毎 tick Android UI メインスレッドを同期ブロックする。にもかかわらず一時停止中も 2〜15Hz、バックグラウンド中も 5 秒周期で起床し続け、さらに `song/[songId].tsx` で別曲（`isCurrentTrack === false`）や非フォーカス時も 10Hz で `useProgress(0.1)` と O(N) 線形探索＋全歌詞行 `.map()` が回り続ける。
 - **改善案**: 単一 `AppState` 管理の共通フック `usePlaybackProgress({ intervalMs, enabled })` を導入し、`isPlaying && appState === "active"`（かつ `isCurrentTrack && isFocused`・オーバーレイ非被覆）時のみポーリングし、停止・バックグラウンド時は完全停止（状態変化・シーク直後のみ 1 回同期）する。`SyncedLyricsContent` は `activeIndex` のみを state 化し、タイマーコールバック内で二分探索（O(log N)）して行変化時のみ更新する。
 - **期待効果**: **High**（一時停止・BG 時 CPU/バッテリー負荷ゼロ化、歌詞再レンダリング頻度を 10Hz → 約 0.2〜0.3Hz へ約 97% 削減、Android UI スレッド同期ブロック大幅削減）
@@ -301,7 +301,7 @@
   - `hooks/audio/TrackPlayer/hooks.ts:18-24, 209-231`
   - `hooks/audio/TrackPlayer/useQueueStore.ts:12-49`
   - `components/player/NextSong.tsx:30-86`
-  - 裏付け: `node_modules/@rntp/player/android/.../TrackPlayerModule.kt:412-422`
+  - 裏付け: `node_modules/@rntp/player/android/.../TrackPlayerModule.kt` の `getQueue()` / `getActiveMediaItemIndex()`（sync getter）
 - **現状の問題**:
   1. 再生開始前にキュー全曲の音声・画像へ最大 2N 回（DL 200 曲で 400 回）の `FileSystem.getInfoAsync` を実行し、欠損時は同期 `deleteSong` まで挟む。
   2. `extras: { originalSong: song }`（長文 `lyrics` 含む）を Android Binder IPC へ転送しており 1MB 制限（`TransactionTooLargeException`）リスクがある。
@@ -580,9 +580,9 @@
 
 ### 共通チェック（各 Stage / PR ごと）
 
-- [ ] 型チェック: `npx tsc --noEmit`（エラー 0 件）
-- [ ] Lint: `npm run lint` および変更ファイルに対する `npx eslint`（エラー 0 件）
-- [ ] 単体テスト: `npm test -- --watchAll=false`（全テストスイートパス）
+- [x] 型チェック: `npx tsc --noEmit`（エラー 0 件 — 2026-12-24 時点再確認済み）
+- [x] Lint: `npm run lint` および `npx eslint . --ext .js,.jsx,.ts,.tsx`（0 errors, 0 warnings — 2026-12-24 時点再確認済み）
+- [x] 単体テスト: `npm test -- --watchAll=false`（193/193 suites, `1,412 passed, 2 skipped, 1,414 total` — 2026-12-24 時点再確認済み）
 
 ### Stage 1 完了時（2026-12-19 検証済み）
 
@@ -611,10 +611,11 @@
 
 ### Stage 4 完了時（Phase B 合流・実機スモークテスト）
 
-- [ ] `npx expo export --platform android` の出力サイズ・モジュール数をベースライン（`5,646,463 B` / `4,259 mods` / アセット 42 ファイル）と比較し、削減実測値を記録
-- [ ] `npx expo-doctor` 全チェックパス＆Prebuild 後の `android/` 設定確認（`enableFTS: false` 等）
-- [ ] `inlineRequires: true` および実験的 Tree Shaking（`preview` プロファイル）適用後の**実機スモークテスト**:
+- [x] `npx expo export --platform android` の出力サイズ・モジュール数をベースライン（`5,646,463 B` / `4,259 mods` / アセット 42 ファイル）と比較し、削減実測値を記録（2026-12-24 同条件 `--no-bytecode --dump-sourcemap` 比較: 通常 `4,030,881 B` / `2,458 mods` / アセット 40、Tree Shaking 有効 `3,911,407 B` / `2,463 mods` / アセット 40）
+- [x] `npx expo-doctor` 全チェックパス（`21/21 checks passed`）＆Prebuild 後の `android/` 設定確認（`android/gradle.properties` の `expo.sqlite.enableFTS=false` および `AndroidManifest.xml` の `android:allowBackup="false"` 反映を確認済み。※`expo-build-properties` による `gif`/`webp`/R8/ABI 制限は Phase B 未実施のため既定値のまま）
+- [ ] `inlineRequires: true` および実験的 Tree Shaking（`preview` プロファイル）適用後の**実機スモークテスト**（2026-12-24 時点: `adb devices` 未接続のため未実施。接続後に `preview` ビルドで実施。Android ネイティブパッチ反映のため APK の再ビルドも必要）:
   - 初回起動（SplashScreen → SQLite マイグレーション → 初回同期）
+  - コールドスタート直後の即時再生タップ・同一曲再タップ（`ensurePlayerSetup()` のネイティブ ready 待機確認）
   - Google Sign-In / メールログイン・ログアウト
   - 楽曲再生・バックグラウンド再生・ロック画面コントロール・同期歌詞・次曲先読みキャッシュ
   - オフライン一括ダウンロード・キャンセル・オフライン再生・キャッシュ全削除
@@ -850,3 +851,61 @@ Stage 3 完了後に並列監査を実施し、以下のエッジケース・競
 | 型チェック (`npx tsc --noEmit`) | **PASS（0 errors）** | プロダクション・テスト全ファイル 0 errors |
 | Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx`) | **PASS（0 errors, 7 warnings）** | 既存警告 7 件のみ・新規警告 0 件 |
 | 単体テスト (`npm test -- --watchAll=false`) | **PASS（191/191 suites）** | `1374 passed, 2 skipped, 1376 total`（不要依存 18 パッケージ除去後に再検証） |
+
+---
+
+## Stage 4 最終検証記録（2026-12-24 実施）
+
+### ベースライン同条件バンドル比較（`--platform android --no-bytecode --dump-sourcemap --clear`）
+
+| 計測条件 | モジュール数 | 縮小後 JS サイズ | ベースライン比 | アセット数 / 合計サイズ | React Compiler |
+| --- | ---: | ---: | ---: | --- | --- |
+| ベースライン（Phase A 完了後） | `4,259` | `5,646,463 B`（5.38 MiB） | — | `42`（`MaterialSymbols` 967 KB + `Ionicons` 390 KB 含む） | 有効（17 active bailout） |
+| Stage 4 完了後（通常 + `inlineRequires: true`） | `2,458` | **`4,030,881 B`**（3.84 MiB） | **`-1,615,582 B`（-28.6%） / `-1,801 mods`（-42.3%）** | `40` / `1,387,080 B`（1.32 MiB） | `enabled` |
+| Stage 4 完了後（`preview` Tree Shaking 有効） | `2,463` | **`3,911,407 B`**（3.73 MiB） | **`-1,735,056 B`（-30.7%） / `-1,796 mods`（-42.2%）** | `40` / `1,387,080 B`（1.32 MiB） | `enabled` |
+
+- Tree Shaking なし → ありの差分: `-119,474 B`（`-116.7 KiB`）。なお Hermes `.hbc` での Stage 4-B 実測は通常 `6,062,304 B` → `preview` Tree Shaking 有効 `5,848,443 B`（`-208.8 KiB`）。
+- ※エクスポート先はリポジトリ外の一時ディレクトリに出力し、ワークツリーへの生成物混入なし。
+
+### 環境・品質・Prebuild 検証結果
+
+| 検証項目 | 結果 | 詳細・備考 |
+| --- | --- | --- |
+| `npx expo-doctor` | **PASS** | `21/21 checks passed. No issues detected!` |
+| `npx expo prebuild --platform android --no-install` | **PASS** | `android/` を再生成。`android/gradle.properties` の `expo.sqlite.enableFTS=false` および `android/app/src/main/AndroidManifest.xml` の `android:allowBackup="false"`（旧生成物では `true`）の反映を確認 |
+| `android/` 補足確認（Phase B 未実施項目） | 確認済み | `expo-build-properties` は未導入のため `expo.gif.enabled=true`・`expo.webp.enabled=true`・`reactNativeArchitectures=armeabi-v7a,arm64-v8a,x86,x86_64`・R8 無効は既定値のまま（`docs/phase-b-optimization-plan.md` Step 2 の対象） |
+| 型チェック (`npx tsc --noEmit`) | **PASS（0 errors）** | エラー 0 件 |
+| Lint (`npm run lint` / `npx eslint . --ext .js,.jsx,.ts,.tsx`) | **PASS（0 errors, 0 warnings）** | 最新コミット `437b842` 以降、残存警告 0 件 |
+| 単体テスト (`npm test -- --watchAll=false`) | **PASS（194/194 suites）** | `1,438 passed, 2 skipped, 1,440 total`（2026-12-28 事後ハードニング修正後） |
+| 実機スモークテスト | **未実施（実機未接続）** | `adb devices` が空（AVD `Pixel_9_Pro` は存在）。実機接続後に `preview` APK をビルドし、起動・認証・再生/BG/歌詞/キャッシュ・オフライン DL/キャンセル/削除・Spotlights/OnRepeat・画面消灯確認を実施予定 |
+
+---
+
+## 事後監査・ハードニング修正記録（2026-12-28 実施）
+
+Stage 4 完了後の独立コード監査で、計画書の完了記載と実コードの差異・データ整合性リスクが確認されたため、以下を追加修正した。
+
+| 項目 | 変更内容・根拠 |
+| --- | --- |
+| **T1-3（ネイティブ ready 待機）** | `scripts/apply-rntp-player-ready-patch.js` を追加し、`@rntp/player` を `5.7.0` に固定。Android `TrackPlayerModule.kt` の `setupPlayer()` で `MediaController` 接続完了後に専用イベント `event.player-ready` を JS へ直接 emit するよう patch（`postinstall` で自動適用、`preandroid` で適用チェック）。`services/PlayerService.ts` の `waitForNativePlayerReady()` が Android のみ同イベントを待機し、タイムアウト時は警告してベストエフォート続行（未パッチ環境でも再生不能にしない）。iOS は従来どおり即時完了。 |
+| **T2-1 / T2-2（ページ取得・自動同期整合）** | `lib/utils/fetchAllRows.ts` を追加し、`useSyncSongs` / `useSyncSpotlights` / `useSyncLikedSongs` / `useSyncPlaylists`（プレイリスト本体と `playlist_songs` を分離取得）を `.range()` ページ取得へ変更。サーバー `max-rows` がページサイズ未満でも取得済み件数だけ offset を進め、空ページまで取得する。ページ上限超過・null data は例外にして差分削除を防止。`AbortSignal` を `useSyncBase` から全同期フック・ページ取得・DB 書き込み前へ伝播し、アカウント切替/キャンセル後の旧クエリが SQLite を更新しないよう修正。`SyncProvider.tsx` は `refetch()` の fulfilled 内 error/skipped/pending/paused を `didSyncSucceed()` で失敗判定し、手動 `triggerSync` が予約済み周辺同期タイマーをキャンセルするよう修正。 |
+| **T2-4（同期 getter のレンダー外化・キュー復元）** | `QueueState` に `activeIndex` を追加し、キュー構築・シャッフル・追加・`MediaItemTransition` で JS 側ストアを更新（負値・非整数は `null` に正規化）。`NextSong.tsx` はレンダー内で `TrackPlayer.getActiveMediaItemIndex()` を呼ばずストア参照へ変更し、`TrackPlayer.getQueue()` 残存フォールバックも撤去。`useActiveTrackSync` がトラック変更時に index を同期し、JS リロード/Fast Refresh で JS キューが空の場合はネイティブキューのみ effect 内で 1 回 hydrate して復元。`removeUpcomingTracks` も不正 index で全キューを消さないようガード。 |
+| **T2-7 / T2-13（キャッシュ再取得）** | SQLite ローカルファーストの各フック（`useGetLocalSongById` / `useLikeStatus` / `usePlaylistStatus` / 一覧系・DL 系）に `refetchOnMount: "always"` を設定し、グローバル `refetchOnMount: false` 下でも再マウント時に最新 SQLite を読むよう修正。`useSyncSongs` の無効化対象に単曲歌詞キー `[CACHED_QUERIES.song, "local"]` を追加し、同期前の `null` キャッシュ滞留を解消。 |
+| **T2-5（GC・削除競合）** | `OfflineStorageService.cleanupOrphanedFiles()` の並行呼び出しを単一 Promise に集約し、実行中の再呼び出しは完了後にもう一度走査。DB 読み取り前に進行中ダウンロード ID を固定して保護パスへ含め、スナップショット競合による誤削除を防止。GC/全削除中は新規 `downloadSong()` を待機させ、削除中 ID は配列管理で同一曲の再ダウンロードを削除完了まで待機。`clearAllDownloads()` も単一実行に集約。`useBulkDownload` はキャンセル済み旧 run の GC をスキップし、`AppInitializerProvider` が起動 3 秒後に孤立ファイル GC を実行する。 |
+| **テスト実行環境** | `scripts/run-jest.js` を追加して `npm test` が常に `NODE_ENV=test` で Jest を起動するよう修正（シェルの `NODE_ENV=production` に影響されない）。 |
+
+### 再検証結果（2026-12-28）
+
+- 型チェック (`npx tsc --noEmit`): **PASS（0 errors）**
+- Lint (`npx eslint . --ext .js,.jsx,.ts,.tsx`): **PASS（0 errors, 0 warnings）**
+- 単体テスト (`npm test -- --watchAll=false`): **PASS（194/194 suites, 1,438 passed, 2 skipped, 1,440 total）**
+- `npx expo-doctor`: **PASS（21/21 checks passed）**
+- Android JS エクスポート (`npx expo export --platform android --no-bytecode`): **PASS（2,459 modules / 40 assets）**
+- Android ネイティブパッチは `postinstall` で冪等適用し、`node scripts/apply-rntp-player-ready-patch.js --check` で適用済みを確認。
+
+### 既知の残余リスク（実機・実環境確認待ち）
+
+- **Android APK 実ビルド / 実機スモーク**: 専用 ready イベント、コールドスタート直後再生、画面消灯/BG 復帰、MediaCodec、iOS 即時解決は APK 再ビルド後に実機確認する。
+- **Supabase 実データでの offset pagination**: ページ取得中にリモート行が追加・削除されると境界で欠落/重複し得る。大量データで実測し、必要なら `(created_at, id)` の keyset 取得へ移行する。
+- **オフライン実 FS**: 起動 3 秒後 GC と DL/削除/全削除の同時操作、多数ファイル時の負荷は実機で確認する。
+- **`refetchOnMount: "always"` の負荷**: 行単位の Like/Download フックがスクロール中に SQLite を再読するため、実機で frame drop がないか確認する。

@@ -54,6 +54,7 @@ describe("useBulkDownload", () => {
     downloadSong: jest.Mock;
     deleteSong: jest.Mock;
     deleteSongsBatch: jest.Mock;
+    cleanupOrphanedFiles: jest.Mock;
   };
 
   const setDownloadedSongs = (downloadedIds: string[]) => {
@@ -76,6 +77,7 @@ describe("useBulkDownload", () => {
           opts?.onProgress?.(ids.length, ids.length);
           return { success: true, deletedCount: ids.length, failedCount: 0 };
         }),
+      cleanupOrphanedFiles: jest.fn().mockResolvedValue({ deletedCount: 0 }),
     };
 
     mockGetOfflineStorageService.mockReturnValue(mockOfflineService);
@@ -159,6 +161,7 @@ describe("useBulkDownload", () => {
       expect(invalidateSpy).toHaveBeenCalledWith({
         queryKey: [CACHED_QUERIES.downloadStatus],
       });
+      expect(mockOfflineService.cleanupOrphanedFiles).toHaveBeenCalledTimes(1);
     });
 
     it("最大 BULK_DOWNLOAD_CONCURRENCY (3) 並列で実行し上限を超えない", async () => {
@@ -309,6 +312,7 @@ describe("useBulkDownload", () => {
       });
 
       expect(result.current.error).toBeNull();
+      expect(mockOfflineService.cleanupOrphanedFiles).toHaveBeenCalledTimes(1);
     });
   });
 

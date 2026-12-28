@@ -8,7 +8,10 @@ import {
   yieldToEventLoop,
 } from "@/lib/db/batchUtils";
 import { CACHED_QUERIES, SUPABASE_TABLES } from "@/constants";
-import { runQuery } from "@/lib/utils/supabaseQuery";
+import {
+  fetchAllRows,
+  throwIfSyncAborted,
+} from "@/lib/utils/fetchAllRows";
 import { useSyncBase } from "./useSyncBase";
 
 /**
@@ -17,14 +20,16 @@ import { useSyncBase } from "./useSyncBase";
 export function useSyncSpotlights() {
   return useSyncBase({
     queryKey: [CACHED_QUERIES.spotlights, "sync"],
-    queryFn: async () => {
-      const remoteSpotlights = await runQuery(
-        async () =>
+    queryFn: async (signal) => {
+      const remoteSpotlights = await fetchAllRows(
+        (from, to) =>
           supabase
             .from(SUPABASE_TABLES.spotlights)
             .select("*")
-            .order("created_at", { ascending: false }),
-        { purpose: "read" },
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        { signal },
       );
 
       if (!remoteSpotlights) {
@@ -48,6 +53,7 @@ export function useSyncSpotlights() {
       const chunks = chunkArray(valuesToInsert, SPOTLIGHT_UPSERT_CHUNK_SIZE);
 
       for (let i = 0; i < chunks.length; i++) {
+        throwIfSyncAborted(signal);
         db.insert(spotlights)
           .values(chunks[i])
           .onConflictDoUpdate({

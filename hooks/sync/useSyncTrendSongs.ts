@@ -4,6 +4,7 @@ import { useSyncBase } from "./useSyncBase";
 import { upsertSectionCache } from "@/lib/db/sectionCacheUtils";
 import { getTrendDateFilter } from "@/lib/utils/trendFilter";
 import { runQuery } from "@/lib/utils/supabaseQuery";
+import { throwIfSyncAborted } from "@/lib/utils/fetchAllRows";
 
 /**
  * トレンド曲のIDリストをSupabaseから取得し、sectionCacheに保存する同期フック
@@ -15,7 +16,7 @@ export function useSyncTrendSongs(
 
   return useSyncBase({
     queryKey: [CACHED_QUERIES.trendsSongs, period, "sync"],
-    queryFn: async () => {
+    queryFn: async (signal) => {
       const dateFilter = getTrendDateFilter(period);
 
       // PostgREST ビルダーは .order() で内部 URL をミューテートするため、
@@ -39,6 +40,7 @@ export function useSyncTrendSongs(
         return { synced: 0 };
       }
 
+      throwIfSyncAborted(signal);
       const songIds = trendData.map((s) => s.id);
       await upsertSectionCache(cacheKey, songIds);
 

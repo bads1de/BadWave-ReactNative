@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { useSyncSpotlights } from "@/hooks/sync/useSyncSpotlights";
 import { CACHED_QUERIES } from "@/constants";
+import { createPaginatedResult } from "@/test-utils/supabasePaginationMock";
 
 // モック
 jest.mock("@/lib/supabase", () => ({
@@ -63,10 +64,8 @@ describe("useSyncSpotlights", () => {
     ];
 
     // Supabase モック
-    const mockOrder = jest
-      .fn()
-      .mockResolvedValue({ data: mockSpotlights, error: null });
-    const mockSelect = jest.fn().mockReturnValue({ order: mockOrder });
+    const builder = createPaginatedResult(mockSpotlights);
+    const mockSelect = jest.fn().mockReturnValue({ order: builder.order });
     _supabase.from.mockReturnValue({ select: mockSelect });
 
     // SQLite モック
@@ -120,10 +119,8 @@ describe("useSyncSpotlights", () => {
       created_at: "2024-01-01",
     }));
 
-    const mockOrder = jest
-      .fn()
-      .mockResolvedValue({ data: mockSpotlights, error: null });
-    const mockSelect = jest.fn().mockReturnValue({ order: mockOrder });
+    const builder = createPaginatedResult(mockSpotlights);
+    const mockSelect = jest.fn().mockReturnValue({ order: builder.order });
     _supabase.from.mockReturnValue({ select: mockSelect });
 
     const mockRun = jest.fn(() => ({ changes: 1, lastInsertRowId: 0 }));
@@ -153,8 +150,8 @@ describe("useSyncSpotlights", () => {
   });
 
   it("リモートデータが空の場合、syncedCount: 0 を返す", async () => {
-    const mockOrder = jest.fn().mockResolvedValue({ data: [], error: null });
-    const mockSelect = jest.fn().mockReturnValue({ order: mockOrder });
+    const builder = createPaginatedResult<unknown>([]);
+    const mockSelect = jest.fn().mockReturnValue({ order: builder.order });
     _supabase.from.mockReturnValue({ select: mockSelect });
 
     const { result } = renderHook(() => useSyncSpotlights(), {
@@ -172,10 +169,10 @@ describe("useSyncSpotlights", () => {
   });
 
   it("Supabaseエラー発生時に error が設定される", async () => {
-    const mockOrder = jest
-      .fn()
-      .mockResolvedValue({ data: null, error: { message: "Supabase Error" } });
-    const mockSelect = jest.fn().mockReturnValue({ order: mockOrder });
+    const builder = createPaginatedResult<unknown>(null, {
+      message: "Supabase Error",
+    });
+    const mockSelect = jest.fn().mockReturnValue({ order: builder.order });
     _supabase.from.mockReturnValue({ select: mockSelect });
 
     const { result } = renderHook(() => useSyncSpotlights(), {

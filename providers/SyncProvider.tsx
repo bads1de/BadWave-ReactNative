@@ -27,6 +27,38 @@ import { SYNC_STORAGE_KEY } from "@/constants";
 export const AUTO_SYNC_COOLDOWN_MS = 1000 * 60 * 5; // 5分
 
 /**
+ * refetch() は既定で throwOnError=false のため、クエリ失敗時も fulfilled で返る。
+ * QueryObserverResult の失敗・skipped を検査し、モック等の undefined は成功扱いにする。
+ */
+export function didSyncSucceed(result: PromiseSettledResult<unknown>): boolean {
+  if (result.status !== "fulfilled") {
+    return false;
+  }
+  const value = result.value as
+    | {
+        status?: string;
+        isSuccess?: boolean;
+        isError?: boolean;
+        fetchStatus?: string;
+        error?: unknown;
+        data?: { skipped?: boolean };
+      }
+    | undefined;
+  if (!value || typeof value !== "object") {
+    return true;
+  }
+  if (value.status !== undefined) {
+    if (value.status !== "success" || value.isSuccess === false) {
+      return false;
+    }
+  }
+  if (value.fetchStatus === "paused" || value.isError || value.error) {
+    return false;
+  }
+  return !value.data?.skipped;
+}
+
+/**
  * 保存された最終同期時刻から自動同期クールダウン期間内か判定する。
  * 不正な日時文字列や未来時刻（端末時計の巻き戻し）は安全側で false を返す。
  */
@@ -143,13 +175,11 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
     storage.set(SYNC_STORAGE_KEY, now.toISOString());
   }, []);
 
-  const syncErrorRef = useRef<Error | null>(syncError);
-  useEffect(() => {
-    syncErrorRef.current = syncError;
-  }, [syncError]);
-
   // 初回自動同期のコア完了〜周辺完了まではクールダウン保存を保留する
   const suppressCooldownSaveRef = useRef(false);
+  const secondarySyncTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   // 手動同期トリガー
   const triggerSync = useCallback(async () => {
@@ -160,6 +190,12 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
       AppState.currentState !== "active"
     ) {
       return;
+    }
+
+    // 手動同期は全6系統を一括実行するため、予約済みの周辺同期と重複させない
+    if (secondarySyncTimeoutRef.current) {
+      clearTimeout(secondarySyncTimeoutRef.current);
+      secondarySyncTimeoutRef.current = null;
     }
 
     // 手動同期は全6系統を一括実行するため、保留中のクールダウン抑止を解除する
@@ -212,7 +248,6 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
   // 初回マウント時に同期を開始（オンライン & 認証済みの場合）
   useEffect(() => {
     let cancelled = false;
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
     // 初回同期用の関数。優先度をつけて段階的に同期を行う。
     // ※ manual_sync（ユーザーが手動で更新引っ張る場合）は今まで通り triggerSync() で一括ですが、
@@ -241,7 +276,8 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
       }
 
       // 初期描画が落ち着くまで少し時間をおく (例: 3秒)
-      timeoutId = setTimeout(async () => {
+      secondarySyncTimeoutRef.current = setTimeout(async () => {
+        secondarySyncTimeoutRef.current = null;
         // キャンセル・オフライン・未ログイン・バックグラウンド時は処理を中断
         if (
           cancelled ||
@@ -257,11 +293,11 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
         const secondaryResults = await Promise.allSettled(secondarySyncs);
         suppressCooldownSaveRef.current = false;
 
-        if (cancelled || !isOnline || !userId || syncErrorRef.current) {
+        if (cancelled || !isOnline || !userId) {
           return;
         }
         const allSucceeded = [...coreResults, ...secondaryResults].every(
-          (result) => result.status === "fulfilled",
+          didSyncSucceed,
         );
         if (allSucceeded) {
           persistSyncCompletion();
@@ -276,8 +312,9 @@ function SyncProviderInner({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
       suppressCooldownSaveRef.current = false;
-      if (timeoutId) {
-        clearTimeout(timeoutId);
+      if (secondarySyncTimeoutRef.current) {
+        clearTimeout(secondarySyncTimeoutRef.current);
+        secondarySyncTimeoutRef.current = null;
       }
     };
   }, [

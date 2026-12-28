@@ -11,10 +11,62 @@
 
 import TrackPlayer, { Event, PlayerCommand } from "@rntp/player";
 import { setVideoCacheSizeAsync } from "expo-video";
+import { Platform } from "react-native";
 import { VIDEO_CACHE_MAX_SIZE_BYTES } from "@/lib/audio/videoPlayerConfig";
 
 /** @rntp/player のディスクキャッシュ上限（150MB） */
 export const AUDIO_CACHE_MAX_SIZE_BYTES = 150 * 1024 * 1024;
+export const NATIVE_PLAYER_READY_EVENT = "event.player-ready";
+const NATIVE_PLAYER_READY_TIMEOUT_MS = 5000;
+
+/**
+ * Android は MediaController.Builder.buildAsync() の完了が setupPlayer() の戻り値より遅れる。
+ * 接続完了後にネイティブパッチが専用イベントを直接 emit するため、それを待ってからキュー操作を行う。
+ * イベントを受信できない未パッチ/異常環境ではタイムアウトで false を返し、呼び出し側で警告して続行する。
+ */
+export function waitForNativePlayerReady(
+  timeoutMs: number = NATIVE_PLAYER_READY_TIMEOUT_MS,
+): Promise<boolean> {
+  if (Platform.OS !== "android") {
+    return Promise.resolve(true);
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let subscription: { remove: () => void } | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const cleanup = () => {
+      if (subscription) {
+        subscription.remove();
+        subscription = undefined;
+      }
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+
+    const finish = (ready: boolean) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(ready);
+    };
+
+    subscription = TrackPlayer.addEventListener(
+      NATIVE_PLAYER_READY_EVENT as Event,
+      () => {
+        finish(true);
+      },
+    );
+    if (!settled) {
+      timer = setTimeout(() => {
+        finish(false);
+      }, timeoutMs);
+    }
+  });
+}
 
 /**
  * プレーヤーの初期設定を行う
@@ -81,6 +133,7 @@ export function setupPlayer(): Promise<boolean> {
     try {
       // 新規セットアップ（150MB ディスクキャッシュ + 次曲 1 件先読み）
       // 既にネイティブ側が起動済みの場合のみ setupPlayer の二重呼び出し例外を許容する
+      let alreadySetup = false;
       try {
         TrackPlayer.setupPlayer({
           contentType: "music",
@@ -97,6 +150,17 @@ export function setupPlayer(): Promise<boolean> {
       } catch (setupError) {
         if (!isAlreadyPlayerSetupError(setupError)) {
           throw setupError;
+        }
+        alreadySetup = true;
+      }
+
+      // Android は MediaController 接続完了を待ってからキュー操作・コマンド設定を行う
+      if (!alreadySetup && Platform.OS === "android") {
+        const nativeReady = await waitForNativePlayerReady();
+        if (!nativeReady) {
+          console.warn(
+            "ネイティブプレイヤーの接続完了通知を受信できませんでした。セットアップを続行します。",
+          );
         }
       }
 

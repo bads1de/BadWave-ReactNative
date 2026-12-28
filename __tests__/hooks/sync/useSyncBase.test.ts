@@ -168,4 +168,31 @@ describe("useSyncBase", () => {
 
     expect(mockInvalidateQueries).not.toHaveBeenCalled();
   });
+
+  it("queryFn ラッパーは abort 後にキャッシュを無効化せず AbortError を伝播する", async () => {
+    (useQuery as jest.Mock).mockReturnValue({
+      data: undefined,
+      isFetching: false,
+      error: null,
+      refetch: mockRefetch,
+    });
+    const controller = new AbortController();
+
+    renderHook(() =>
+      useSyncBase({
+        queryKey: ["sync", "playlists"],
+        queryFn: async (signal) => {
+          controller.abort();
+          return { synced: 0, skipped: Boolean(signal?.aborted) };
+        },
+        invalidateQueryKey: ["playlists"],
+      })
+    );
+
+    const passedOptions = (useQuery as jest.Mock).mock.calls[0][0];
+    await expect(
+      passedOptions.queryFn({ signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(mockInvalidateQueries).not.toHaveBeenCalled();
+  });
 });

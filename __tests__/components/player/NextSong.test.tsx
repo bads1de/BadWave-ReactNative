@@ -94,6 +94,7 @@ describe("NextSong", () => {
       songMap: {},
       lastProcessedTrackId: null,
       currentSongId: null,
+      activeIndex: null,
       context: { type: null },
     });
     setAudioStoreState({ repeatMode: "off", shuffle: false });
@@ -111,11 +112,9 @@ describe("NextSong", () => {
     expect(TrackPlayer.getQueue).not.toHaveBeenCalled();
   });
 
-  it("同一 mediaId が複数あるキューでも activeIndexHint で次の曲を正しく解決する", async () => {
+  it("同一 mediaId が複数あるキューでも activeIndex で次の曲を正しく解決する", async () => {
     const dupQueue = [mockQueue[0], mockQueue[1], mockQueue[0]];
-    useQueueStore.setState({ queue: dupQueue });
-    TrackPlayer.useActiveMediaItem.mockReturnValue(mockQueue[0]);
-    TrackPlayer.getActiveMediaItemIndex.mockReturnValue(2);
+    useQueueStore.setState({ queue: dupQueue, activeIndex: 2 });
 
     const { queryByText } = render(<NextSong />, { wrapper });
 
@@ -124,6 +123,7 @@ describe("NextSong", () => {
       expect(queryByText("Up Next")).toBeNull();
     });
     expect(TrackPlayer.getQueue).not.toHaveBeenCalled();
+    expect(TrackPlayer.getActiveMediaItemIndex).not.toHaveBeenCalled();
   });
 
   it("RepeatMode.Off で次の曲を表示しアートワークをプリフェッチする", async () => {

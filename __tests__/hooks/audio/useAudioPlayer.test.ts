@@ -3,6 +3,13 @@ import { useAudioPlayer, usePlayControls } from "@/hooks/audio/useAudioPlayer";
 import { PLAY_COUNT_DEBOUNCE_MS } from "@/hooks/audio/useActiveTrackSync";
 
 jest.mock("@rntp/player", () => ({
+  addEventListener: jest.fn(() => ({ remove: jest.fn() })),
+  getActiveMediaItemIndex: jest.fn(() => null),
+  Event: {
+    MediaItemTransition: "event.media-item-transition",
+    IsPlayingChanged: "event.is-playing-changed",
+    PlaybackStateChanged: "event.playback-state-changed",
+  },
   RepeatMode: {
     Off: "off",
     One: "one",

@@ -42,6 +42,7 @@ const usePlaylistStatus = ({ songId, playlists }: UsePlaylistStatusProps) => {
     select: selectFn,
     staleTime: CACHE_CONFIG.staleTime,
     gcTime: CACHE_CONFIG.gcTime,
+    refetchOnMount: "always",
     enabled: !!songId && !!session?.user.id,
     networkMode: "always",
   });

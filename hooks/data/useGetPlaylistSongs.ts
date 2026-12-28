@@ -44,6 +44,7 @@ export function useGetPlaylistSongs(playlistId?: string) {
     staleTime: CACHE_CONFIG.staleTime,
     gcTime: CACHE_CONFIG.gcTime,
     enabled: !!playlistId,
+    refetchOnMount: "always",
     networkMode: "always",
   });
 

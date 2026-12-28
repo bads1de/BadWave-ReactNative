@@ -2,6 +2,7 @@ import { renderHook, waitFor, act } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { useSyncSongs } from "@/hooks/sync/useSyncSongs";
+import { createPaginatedResult } from "@/test-utils/supabasePaginationMock";
 
 
 // モック
@@ -51,15 +52,10 @@ describe("useSyncSongs", () => {
   });
 
   it("should handle empty remote data", async () => {
-    const mockFrom = jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        order: jest.fn().mockResolvedValue({
-          data: [],
-          error: null,
-        }),
-      }),
+    const builder = createPaginatedResult<unknown>([]);
+    supabase.from = jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({ order: builder.order }),
     });
-    supabase.from = mockFrom;
 
     const { result } = renderHook(() => useSyncSongs(), {
       wrapper: createWrapper(),
@@ -83,13 +79,9 @@ describe("useSyncSongs", () => {
       { id: "2", user_id: "u1", title: "Song 2", author: "A2", song_path: "s2", image_path: "i2", created_at: "2024-01-02" },
     ];
 
+    const builder = createPaginatedResult(mockRemoteSongs);
     const mockFrom = jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        order: jest.fn().mockResolvedValue({
-          data: mockRemoteSongs,
-          error: null,
-        }),
-      }),
+      select: jest.fn().mockReturnValue({ order: builder.order }),
     });
     supabase.from = mockFrom;
 
@@ -132,13 +124,9 @@ describe("useSyncSongs", () => {
       created_at: "2024-01-01",
     }));
 
+    const builder = createPaginatedResult(mockRemoteSongs);
     supabase.from = jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        order: jest.fn().mockResolvedValue({
-          data: mockRemoteSongs,
-          error: null,
-        }),
-      }),
+      select: jest.fn().mockReturnValue({ order: builder.order }),
     });
 
     const mockRun = jest.fn(() => ({ changes: 1, lastInsertRowId: 0 }));
@@ -177,23 +165,19 @@ describe("useSyncSongs", () => {
     });
     const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
 
+    const paginatedBuilder = createPaginatedResult([
+      {
+        id: "1",
+        user_id: "u1",
+        title: "Song 1",
+        author: "A1",
+        song_path: "s1",
+        image_path: "i1",
+        created_at: "2024-01-01",
+      },
+    ]);
     supabase.from = jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        order: jest.fn().mockResolvedValue({
-          data: [
-            {
-              id: "1",
-              user_id: "u1",
-              title: "Song 1",
-              author: "A1",
-              song_path: "s1",
-              image_path: "i1",
-              created_at: "2024-01-01",
-            },
-          ],
-          error: null,
-        }),
-      }),
+      select: jest.fn().mockReturnValue({ order: paginatedBuilder.order }),
     });
     db.insert.mockReturnValue({
       values: jest.fn().mockReturnValue({
@@ -219,6 +203,9 @@ describe("useSyncSongs", () => {
       queryKey: ["songs", "local"],
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["song", "local"],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: ["likedSongs"],
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
@@ -233,15 +220,12 @@ describe("useSyncSongs", () => {
   });
 
   it("should handle supabase error", async () => {
-    const mockFrom = jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        order: jest.fn().mockResolvedValue({
-          data: null,
-          error: { message: "Supabase error" },
-        }),
-      }),
+    const builder = createPaginatedResult<unknown>(null, {
+      message: "Supabase error",
     });
-    supabase.from = mockFrom;
+    supabase.from = jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({ order: builder.order }),
+    });
 
     const { result } = renderHook(() => useSyncSongs(), {
       wrapper: createWrapper(),

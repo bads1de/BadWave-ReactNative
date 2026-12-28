@@ -154,6 +154,18 @@ async function executeBulkDownload({
     );
     await Promise.all(Array.from({ length: workerCount }, () => worker()));
 
+    // 最新 run の完了時のみ、途中クラッシュ等で残留した孤立ファイルを回収する。
+    // キャンセル済み旧 run が新 run のダウンロード中に GC を走らせないための世代チェック。
+    if (
+      isMountedRef.current &&
+      runIdRef.current === currentRunId &&
+      typeof offlineService.cleanupOrphanedFiles === "function"
+    ) {
+      await offlineService.cleanupOrphanedFiles().catch((cleanupError) => {
+        console.warn("Failed to cleanup orphaned download files:", cleanupError);
+      });
+    }
+
     if (
       isMountedRef.current &&
       runIdRef.current === currentRunId &&

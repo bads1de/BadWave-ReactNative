@@ -6,6 +6,15 @@ import {
 } from "@/hooks/audio/useActiveTrackSync";
 
 jest.mock("@rntp/player", () => ({
+  __esModule: true,
+  default: {
+    addEventListener: jest.fn(() => ({ remove: jest.fn() })),
+    getActiveMediaItemIndex: jest.fn(() => null),
+    getQueue: jest.fn(() => []),
+  },
+  Event: {
+    MediaItemTransition: "event.media-item-transition",
+  },
   useActiveMediaItem: jest.fn(),
   useIsPlaying: jest.fn(() => true),
 }));
@@ -30,11 +39,15 @@ jest.mock("@/hooks/stores/useAudioStore", () => ({
 
 const mockSetQueueState = jest.fn();
 let mockQueueSongMap: Record<string, any> = {};
+let mockQueueLength = 0;
 jest.mock("@/hooks/audio/TrackPlayer/useQueueStore", () => ({
   useQueueStore: jest.fn((selector: (s: any) => any) =>
     selector({
       setQueueState: mockSetQueueState,
       songMap: mockQueueSongMap,
+      queue: Array.from({ length: mockQueueLength }, (_, i) => ({
+        mediaId: `queued-${i}`,
+      })),
     }),
   ),
 }));
@@ -60,9 +73,11 @@ describe("useActiveTrackSync", () => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     mockQueueSongMap = {};
+    mockQueueLength = 0;
     mockGetLocalSongById.mockResolvedValue(null);
     TrackPlayer.useActiveMediaItem.mockReturnValue(null);
     TrackPlayer.useIsPlaying.mockReturnValue(true);
+    TrackPlayer.default.getQueue.mockReturnValue([]);
   });
 
   afterEach(() => {
@@ -134,6 +149,60 @@ describe("useActiveTrackSync", () => {
       expect(mockGetLocalSongById).toHaveBeenCalledWith("song-3");
       expect(mockSetCurrentSong).toHaveBeenCalledWith(song3);
     });
+  });
+
+  it("MediaItemTransition の有効な index を activeIndex に保存し、負値は null に正規化する", () => {
+    let transitionHandler: ((event: { index?: unknown }) => void) | undefined;
+    (TrackPlayer.default.addEventListener as jest.Mock).mockImplementation(
+      (event: string, handler: (event: { index?: unknown }) => void) => {
+        if (event === TrackPlayer.Event.MediaItemTransition) {
+          transitionHandler = handler;
+        }
+        return { remove: jest.fn() };
+      },
+    );
+    TrackPlayer.useActiveMediaItem.mockReturnValue({ mediaId: "song-1" });
+
+    renderHook(() => useActiveTrackSync(songMap));
+    expect(transitionHandler).toBeDefined();
+
+    act(() => {
+      transitionHandler!({ index: 2 });
+    });
+    let updater = mockSetQueueState.mock.calls.at(-1)?.[0];
+    expect(updater({ activeIndex: null }).activeIndex).toBe(2);
+
+    act(() => {
+      transitionHandler!({ index: -1 });
+    });
+    updater = mockSetQueueState.mock.calls.at(-1)?.[0];
+    expect(updater({ activeIndex: 2 }).activeIndex).toBeNull();
+  });
+
+  it("JS ストアが空でネイティブキューが残っている場合は起動時にキューを復元する", () => {
+    const nativeQueue = [
+      { mediaId: "song-1", url: "https://example.com/1.mp3", title: "Song 1" },
+      { mediaId: "song-2", url: "https://example.com/2.mp3", title: "Song 2" },
+    ];
+    mockQueueLength = 0;
+    TrackPlayer.useActiveMediaItem.mockReturnValue({ mediaId: "song-2" });
+    TrackPlayer.default.getQueue.mockReturnValue(nativeQueue);
+
+    renderHook(() => useActiveTrackSync(songMap));
+
+    expect(TrackPlayer.default.getQueue).toHaveBeenCalledTimes(1);
+    const hydrationCall = mockSetQueueState.mock.calls.find(
+      (call) => call[0]({ originalQueue: [], queue: [] }).queue !== undefined,
+    );
+    expect(hydrationCall).toBeDefined();
+    const hydrated = hydrationCall![0]({
+      isShuffleEnabled: false,
+      originalQueue: [],
+      queue: [],
+      songMap: {},
+    });
+    expect(hydrated.queue).toEqual(nativeQueue);
+    expect(hydrated.originalQueue).toEqual(nativeQueue);
   });
 
   it("初期マウント時に既に存在する activeTrack は 3 秒経過しても onPlay を呼ばない", () => {
@@ -309,7 +378,10 @@ describe("useActiveTrackSync", () => {
       rerender(undefined);
     });
     expect(mockSetCurrentSong).toHaveBeenCalledTimes(2);
-    expect(mockSetQueueState).toHaveBeenCalledTimes(2);
+    const currentSongUpdates = mockSetQueueState.mock.calls.filter(
+      ([updater]) => updater({}).currentSongId === "song-1",
+    );
+    expect(currentSongUpdates).toHaveLength(2);
 
     await act(async () => {
       jest.advanceTimersByTime(PLAY_COUNT_DEBOUNCE_MS);

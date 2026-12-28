@@ -8,6 +8,7 @@ import {
   LIKED_SONG_UPSERT_CHUNK_SIZE,
   DELETE_ID_CHUNK_SIZE,
 } from "@/lib/db/batchUtils";
+import { createPaginatedResult } from "@/test-utils/supabasePaginationMock";
 
 jest.mock("drizzle-orm", () => {
   const actual = jest.requireActual("drizzle-orm");
@@ -113,12 +114,10 @@ function createTxMocks(existingSongIds: string[] = []) {
 function mockRemoteLikesResponse(
   likes: { song_id: string; created_at: string }[]
 ) {
+  const builder = createPaginatedResult(likes);
   supabase.from = jest.fn().mockReturnValue({
     select: jest.fn().mockReturnValue({
-      eq: jest.fn().mockResolvedValue({
-        data: likes,
-        error: null,
-      }),
+      eq: jest.fn().mockReturnValue({ order: builder.order }),
     }),
   });
 }
@@ -295,12 +294,12 @@ describe("useSyncLikedSongs", () => {
   });
 
   it("should handle supabase error", async () => {
+    const builder = createPaginatedResult<unknown>(null, {
+      message: "Network error",
+    });
     supabase.from = jest.fn().mockReturnValue({
       select: jest.fn().mockReturnValue({
-        eq: jest.fn().mockResolvedValue({
-          data: null,
-          error: { message: "Network error" },
-        }),
+        eq: jest.fn().mockReturnValue({ order: builder.order }),
       }),
     });
 

@@ -87,6 +87,7 @@ export function useStorageInfo(): StorageInfo & StorageActions {
       return await offlineStorageService.getDownloadedSongsSize();
     },
     staleTime: 1000 * 30, // 30秒
+    refetchOnMount: "always",
     networkMode: "always",
   });
 
@@ -103,6 +104,7 @@ export function useStorageInfo(): StorageInfo & StorageActions {
       return await offlineStorageService.getDownloadedSongs();
     },
     staleTime: 1000 * 30, // 30秒
+    refetchOnMount: "always",
     networkMode: "always",
   });
 

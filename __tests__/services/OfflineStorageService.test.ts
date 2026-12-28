@@ -559,9 +559,9 @@ describe("OfflineStorageService", () => {
   });
 
   describe("cleanupOrphanedFiles & clearAllDownloads", () => {
-    it("cleanupOrphanedFiles は DB 登録済み・進行中ダウンロードファイルを保護し、孤立ファイルと .tmp のみ削除する", async () => {
-      // in-flight なダウンロードを 1 件走らせておく
+    it("DB スナップショット取得中に完了したダウンロードファイルも誤削除しない", async () => {
       let resolveInFlight!: (val: { status: number }) => void;
+      let releaseDbSnapshot!: () => void;
       mockResumableDownloadAsync.mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -574,16 +574,21 @@ describe("OfflineStorageService", () => {
         await Promise.resolve();
       }
 
-      // DB 登録済みは kept-song のみ
+      // DB スナップショットには in-flight-song がまだ反映されていない最悪ケース
       ((db as any).then as jest.Mock).mockImplementationOnce((cb) =>
-        Promise.resolve([
-          {
-            id: "kept-song",
-            songPath: "/mock/document/directory/downloads/kept-song.mp3",
-            imagePath:
-              "/mock/document/directory/downloads/images/kept-song_artwork.jpg",
-          },
-        ]).then(cb),
+        new Promise<unknown[]>((resolve) => {
+          releaseDbSnapshot = () => {
+            resolve([
+              {
+                id: "kept-song",
+                songPath:
+                  "/mock/document/directory/downloads/kept-song.mp3",
+                imagePath:
+                  "/mock/document/directory/downloads/images/kept-song_artwork.jpg",
+              },
+            ]);
+          };
+        }).then(cb),
       );
 
       (FileSystem.readDirectoryAsync as jest.Mock).mockImplementation(
@@ -592,19 +597,32 @@ describe("OfflineStorageService", () => {
             return [
               "images",
               "kept-song.mp3",
-              "in-flight-song.mp3.tmp",
+              "in-flight-song.mp3",
               "orphan.mp3",
               "crashed.mp3.tmp",
             ];
           }
           if (dir === "/mock/document/directory/downloads/images/") {
-            return ["kept-song_artwork.jpg", "orphan_artwork.jpg"];
+            return [
+              "kept-song_artwork.jpg",
+              "in-flight-song_artwork.jpg",
+              "orphan_artwork.jpg",
+            ];
           }
           return [];
         },
       );
 
-      const gcResult = await service.cleanupOrphanedFiles();
+      const gcPromise = service.cleanupOrphanedFiles();
+      for (let i = 0; i < 20 && !releaseDbSnapshot; i++) {
+        await Promise.resolve();
+      }
+
+      // DB 読み取り待ちの間にダウンロードを完了させ、inFlight からは消す
+      resolveInFlight({ status: 200 });
+      await inFlightPromise;
+      releaseDbSnapshot();
+      const gcResult = await gcPromise;
 
       expect(gcResult.deletedCount).toBe(3);
       expect(FileSystem.deleteAsync).toHaveBeenCalledWith(
@@ -619,18 +637,215 @@ describe("OfflineStorageService", () => {
         "/mock/document/directory/downloads/images/orphan_artwork.jpg",
         { idempotent: true },
       );
-      // 保護対象は削除されない
       expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(
         "/mock/document/directory/downloads/kept-song.mp3",
         expect.anything(),
       );
       expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(
-        "/mock/document/directory/downloads/in-flight-song.mp3.tmp",
+        "/mock/document/directory/downloads/in-flight-song.mp3",
         expect.anything(),
       );
+    });
 
-      resolveInFlight({ status: 200 });
-      await inFlightPromise;
+    it("cleanup 実行中の新規ダウンロードは完了を待ち、並行 cleanup は1回に集約する", async () => {
+      let releaseRead!: () => void;
+      let readCalls = 0;
+      let downloadReads = 0;
+      (FileSystem.readDirectoryAsync as jest.Mock).mockImplementation(
+        async (dir: string) => {
+          readCalls++;
+          if (
+            dir === "/mock/document/directory/downloads/" &&
+            ++downloadReads === 1
+          ) {
+            await new Promise<void>((resolve) => {
+              releaseRead = resolve;
+            });
+          }
+          return [];
+        },
+      );
+
+      const firstCleanup = service.cleanupOrphanedFiles();
+      const secondCleanup = service.cleanupOrphanedFiles();
+      for (let i = 0; i < 20 && !releaseRead; i++) {
+        await Promise.resolve();
+      }
+
+      const downloadPromise = service.downloadSong(mockSong);
+      for (let i = 0; i < 10; i++) {
+        await Promise.resolve();
+      }
+      expect(FileSystem.createDownloadResumable).not.toHaveBeenCalled();
+
+      releaseRead();
+      await Promise.all([firstCleanup, secondCleanup, downloadPromise]);
+      expect(readCalls).toBe(4);
+      expect(FileSystem.createDownloadResumable).toHaveBeenCalled();
+    });
+
+    it("削除処理中の同じ曲の再ダウンロードは削除完了まで待機する", async () => {
+      const order: string[] = [];
+      let releaseDelete!: () => void;
+      ((db as any).then as jest.Mock).mockImplementationOnce((cb) =>
+        Promise.resolve([
+          {
+            id: "delete-race-song",
+            songPath: "/path/delete-race-song.mp3",
+            imagePath: null,
+          },
+        ]).then(cb),
+      );
+      (FileSystem.deleteAsync as jest.Mock).mockImplementation(
+        async (path: string) => {
+          if (path === "/path/delete-race-song.mp3") {
+            order.push("delete:start");
+            await new Promise<void>((resolve) => {
+              releaseDelete = resolve;
+            });
+            order.push("delete:end");
+          }
+        },
+      );
+      (FileSystem.createDownloadResumable as jest.Mock).mockImplementation(() => {
+        order.push("download:start");
+        return {
+          downloadAsync: mockResumableDownloadAsync,
+          cancelAsync: mockCancelAsync,
+          removeSubscription: mockRemoveSubscription,
+        };
+      });
+
+      const deletePromise = service.deleteSongsBatch(["delete-race-song"]);
+      for (let i = 0; i < 20 && !releaseDelete; i++) {
+        await Promise.resolve();
+      }
+
+      const downloadPromise = service.downloadSong({
+        ...mockSong,
+        id: "delete-race-song",
+      });
+      for (let i = 0; i < 10; i++) {
+        await Promise.resolve();
+      }
+      expect(order).toEqual(["delete:start"]);
+
+      releaseDelete();
+      await deletePromise;
+      await downloadPromise;
+      expect(order.slice(0, 3)).toEqual([
+        "delete:start",
+        "delete:end",
+        "download:start",
+      ]);
+      expect(order.slice(3).every((event) => event === "download:start")).toBe(
+        true,
+      );
+    });
+
+    it("pendingDelete 待機中に cleanup が始まった場合、削除完了後も cleanup 完了までダウンロードしない", async () => {
+      let releaseDelete!: () => void;
+      let releaseRead!: () => void;
+      ((db as any).then as jest.Mock).mockImplementationOnce((cb) =>
+        Promise.resolve([
+          {
+            id: "delete-then-cleanup-song",
+            songPath: "/path/delete-then-cleanup-song.mp3",
+            imagePath: null,
+          },
+        ]).then(cb),
+      );
+      (FileSystem.deleteAsync as jest.Mock).mockImplementation(
+        async (path: string) => {
+          if (path === "/path/delete-then-cleanup-song.mp3") {
+            await new Promise<void>((resolve) => {
+              releaseDelete = resolve;
+            });
+          }
+        },
+      );
+      (FileSystem.readDirectoryAsync as jest.Mock).mockImplementation(
+        async (dir: string) => {
+          if (dir === "/mock/document/directory/downloads/") {
+            await new Promise<void>((resolve) => {
+              releaseRead = resolve;
+            });
+          }
+          return [];
+        },
+      );
+
+      const deletePromise = service.deleteSongsBatch([
+        "delete-then-cleanup-song",
+      ]);
+      for (let i = 0; i < 20 && !releaseDelete; i++) {
+        await Promise.resolve();
+      }
+
+      const downloadPromise = service.downloadSong({
+        ...mockSong,
+        id: "delete-then-cleanup-song",
+      });
+      for (let i = 0; i < 10; i++) {
+        await Promise.resolve();
+      }
+
+      const cleanupPromise = service.cleanupOrphanedFiles();
+      for (let i = 0; i < 20 && !releaseRead; i++) {
+        await Promise.resolve();
+      }
+
+      releaseDelete();
+      await deletePromise;
+      for (let i = 0; i < 10; i++) {
+        await Promise.resolve();
+      }
+      expect(FileSystem.createDownloadResumable).not.toHaveBeenCalled();
+
+      releaseRead();
+      await cleanupPromise;
+      await downloadPromise;
+      expect(FileSystem.createDownloadResumable).toHaveBeenCalled();
+    });
+
+    it("cleanup 実行中に再呼び出しされた場合は完了後にもう一度走査する", async () => {
+      let releaseFirstRead!: () => void;
+      let downloadReadCount = 0;
+      (FileSystem.readDirectoryAsync as jest.Mock).mockImplementation(
+        async (dir: string) => {
+          if (dir === "/mock/document/directory/downloads/") {
+            downloadReadCount++;
+            if (downloadReadCount === 1) {
+              await new Promise<void>((resolve) => {
+                releaseFirstRead = resolve;
+              });
+              return [];
+            }
+            return ["late-orphan.mp3"];
+          }
+          return [];
+        },
+      );
+
+      const firstCleanup = service.cleanupOrphanedFiles();
+      const secondCleanup = service.cleanupOrphanedFiles();
+      for (let i = 0; i < 20 && !releaseFirstRead; i++) {
+        await Promise.resolve();
+      }
+
+      releaseFirstRead();
+      const [firstResult, secondResult] = await Promise.all([
+        firstCleanup,
+        secondCleanup,
+      ]);
+
+      expect(downloadReadCount).toBe(2);
+      expect(firstResult.deletedCount).toBe(1);
+      expect(secondResult.deletedCount).toBe(1);
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith(
+        "/mock/document/directory/downloads/late-orphan.mp3",
+        { idempotent: true },
+      );
     });
 
     it("clearAllDownloads は全DBレコード削除後に実ディレクトリの孤立ファイル・.tmp も清掃する", async () => {

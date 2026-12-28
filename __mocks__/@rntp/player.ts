@@ -69,10 +69,12 @@ export const Event = {
   PlaybackState: "playback-state",
   PlaybackStateChanged: "event.playback-state-changed",
   IsPlayingChanged: "event.is-playing-changed",
-  PlaybackError: "playback-error",
+  PlaybackError: "event.playback-error",
   PlaybackQueueEnded: "playback-queue-ended",
-  MediaItemTransition: "media-item-transition",
-  PlaybackProgressUpdated: "playback-progress-updated",
+  QueueChanged: "event.queue-changed",
+  PlayerReady: "event.player-ready",
+  MediaItemTransition: "event.media-item-transition",
+  PlaybackProgressUpdated: "event.playback-progress-updated",
 } as const;
 
 export const PlayerCommand = {

@@ -80,6 +80,26 @@ describe("useLikeStatus", () => {
     expect(db.select).not.toHaveBeenCalled();
   });
 
+  it("グローバル refetchOnMount:false でも再マウント時に SQLite から最新状態を取得する", async () => {
+    setupMockChain([{ userId: "u1", songId: "s1" }]);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { refetchOnMount: false, retry: false } },
+    });
+    queryClient.setQueryData(
+      [CACHED_QUERIES.likedSongs, "u1", "status", "s1"],
+      false,
+    );
+
+    const { result } = renderHook(() => useLikeStatus("s1", "u1"), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    });
+
+    await waitFor(() => expect(result.current.isLiked).toBe(true));
+    expect(db.select).toHaveBeenCalled();
+  });
+
   it("キャッシュキーが [likedSongs, userId, 'status', songId] 階層で格納される", async () => {
     setupMockChain([{ userId: "u1", songId: "s1" }]);
     const queryClient = new QueryClient({

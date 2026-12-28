@@ -94,6 +94,39 @@ export class OfflineStorageService {
     InFlightDownloadEntry
   >();
   private dirInitializedPromise: Promise<void> | null = null;
+  private cleanupPromise: Promise<{ deletedCount: number }> | null = null;
+  private cleanupRequested = false;
+  private clearAllPromise: Promise<{ success: boolean; error?: string }> | null =
+    null;
+  private pendingDeletes = new Map<string, Set<Promise<unknown>>>();
+
+  /** 削除処理中は同じ曲の新規ダウンロードを待機させ、ファイルと DB パスの競合を防ぐ */
+  private async trackPendingDeletes<T>(
+    songIds: string[],
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    const pending = operation();
+    for (const songId of songIds) {
+      let entries = this.pendingDeletes.get(songId);
+      if (!entries) {
+        entries = new Set();
+        this.pendingDeletes.set(songId, entries);
+      }
+      entries.add(pending);
+    }
+    try {
+      return await pending;
+    } finally {
+      for (const songId of songIds) {
+        const entries = this.pendingDeletes.get(songId);
+        if (!entries) continue;
+        entries.delete(pending);
+        if (entries.size === 0) {
+          this.pendingDeletes.delete(songId);
+        }
+      }
+    }
+  }
 
   /**
    * ダウンロードディレクトリが存在することを確認（初回成功後はメモ化）
@@ -358,6 +391,32 @@ export class OfflineStorageService {
     }
 
     while (true) {
+      const blockingOperation = this.cleanupPromise ?? this.clearAllPromise;
+      if (blockingOperation) {
+        await blockingOperation;
+        if (signal?.aborted) {
+          return {
+            success: false,
+            cancelled: true,
+            error: "Download cancelled",
+          };
+        }
+        continue;
+      }
+
+      const pendingDeletes = this.pendingDeletes.get(song.id);
+      if (pendingDeletes && pendingDeletes.size > 0) {
+        await Promise.allSettled(Array.from(pendingDeletes));
+        if (signal?.aborted) {
+          return {
+            success: false,
+            cancelled: true,
+            error: "Download cancelled",
+          };
+        }
+        continue;
+      }
+
       const existing = this.inFlightDownloads.get(song.id);
       if (existing) {
         if (existing.cancelling) {
@@ -558,6 +617,14 @@ export class OfflineStorageService {
   async deleteSong(
     songId: string,
   ): Promise<{ success: boolean; error?: string }> {
+    return this.trackPendingDeletes([songId], () =>
+      this.deleteSongInternal(songId),
+    );
+  }
+
+  private async deleteSongInternal(
+    songId: string,
+  ): Promise<{ success: boolean; error?: string }> {
     try {
       await this.abortInFlightDownloads([songId]);
       const { songPath, imagePath } = await getLocalPaths(songId);
@@ -607,6 +674,18 @@ export class OfflineStorageService {
    * 複数曲のダウンロードを一括削除する（getSongPathsBatch + 並列削除 + clearLocalPaths 一括更新）
    */
   async deleteSongsBatch(
+    songIds: string[],
+    options?: BatchDeleteOptions,
+  ): Promise<BatchDeleteResult> {
+    if (songIds.length === 0) {
+      return { success: true, deletedCount: 0, failedCount: 0 };
+    }
+    return this.trackPendingDeletes(songIds, () =>
+      this.deleteSongsBatchInternal(songIds, options),
+    );
+  }
+
+  private async deleteSongsBatchInternal(
     songIds: string[],
     options?: BatchDeleteOptions,
   ): Promise<BatchDeleteResult> {
@@ -831,11 +910,41 @@ export class OfflineStorageService {
    * `inFlightDownloads` でダウンロード進行中のファイルは保護対象として誤削除を防ぐ。
    */
   async cleanupOrphanedFiles(): Promise<{ deletedCount: number }> {
+    if (this.cleanupPromise) {
+      // 実行中の GC に新しい孤立ファイルが追加された可能性があるため、完了後にもう一度走査する
+      this.cleanupRequested = true;
+      return this.cleanupPromise;
+    }
+
+    const run = async (): Promise<{ deletedCount: number }> => {
+      let totalDeleted = 0;
+      do {
+        this.cleanupRequested = false;
+        const result = await this.runCleanupOrphanedFiles();
+        totalDeleted += result.deletedCount;
+      } while (this.cleanupRequested);
+      return { deletedCount: totalDeleted };
+    };
+
+    const promise = run().finally(() => {
+      if (this.cleanupPromise === promise) {
+        this.cleanupPromise = null;
+      }
+    });
+    this.cleanupPromise = promise;
+    return promise;
+  }
+
+  private async runCleanupOrphanedFiles(): Promise<{ deletedCount: number }> {
     if (typeof FileSystem.readDirectoryAsync !== "function") {
       return { deletedCount: 0 };
     }
 
     try {
+      // DB 読み取り前に進行中 ID を固定する。読み取り中に完了したダウンロードも
+      // 保護パスへ含めることで、DB スナップショットとの競合による誤削除を防ぐ。
+      const inFlightSongIds = new Set(this.inFlightDownloads.keys());
+
       const dbFiles = await getDownloadedFiles();
       const protectedPaths = new Set<string>();
 
@@ -849,7 +958,10 @@ export class OfflineStorageService {
       }
 
       // ダウンロード進行中の曲ファイル・一時ファイル・アートワークは必ず保護する
-      for (const inFlightSongId of this.inFlightDownloads.keys()) {
+      for (const inFlightSongId of [
+        ...inFlightSongIds,
+        ...this.inFlightDownloads.keys(),
+      ]) {
         const sanitizedId = sanitizeSongId(inFlightSongId);
         const audioPath = `${this.DOWNLOAD_DIR}${sanitizedId}.mp3`;
         const imagePath = `${this.IMAGES_DIR}${sanitizedId}_artwork.jpg`;
@@ -915,6 +1027,22 @@ export class OfflineStorageService {
    * @returns 削除結果
    */
   async clearAllDownloads(): Promise<{ success: boolean; error?: string }> {
+    if (this.clearAllPromise) {
+      return this.clearAllPromise;
+    }
+    const promise = this.clearAllDownloadsInternal().finally(() => {
+      if (this.clearAllPromise === promise) {
+        this.clearAllPromise = null;
+      }
+    });
+    this.clearAllPromise = promise;
+    return promise;
+  }
+
+  private async clearAllDownloadsInternal(): Promise<{
+    success: boolean;
+    error?: string;
+  }> {
     try {
       // 進行中のダウンロードがある場合は先に中断・完了待機して、全削除後の DB 再登録を防ぐ
       await this.abortInFlightDownloads();

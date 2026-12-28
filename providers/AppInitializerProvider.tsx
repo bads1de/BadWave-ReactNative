@@ -20,6 +20,9 @@ import {
   ensurePlayerSetup,
   subscribePlayerSetupSuccess,
 } from "@/services/PlayerService";
+import { getOfflineStorageService } from "@/hooks/audio/TrackPlayer/utils";
+
+export const ORPHAN_CLEANUP_DELAY_MS = 3000;
 
 interface AppInitializerProviderProps {
   children: ReactNode;
@@ -74,6 +77,23 @@ export function AppInitializerProvider({
       setPlayerError(null);
     });
   }, []);
+
+  // 起動後、UI 操作と競合しないよう遅延して孤立ファイル・.tmp を回収する
+  useEffect(() => {
+    if (!isMigrated) return;
+
+    const timerId = setTimeout(() => {
+      void getOfflineStorageService()
+        .cleanupOrphanedFiles()
+        .catch((error) => {
+          console.warn("Failed to cleanup orphaned files on startup:", error);
+        });
+    }, ORPHAN_CLEANUP_DELAY_MS);
+
+    return () => {
+      clearTimeout(timerId);
+    };
+  }, [isMigrated]);
 
   // プレイヤーのセットアップは UI をブロックせずバックグラウンドで並列実行
   useEffect(() => {

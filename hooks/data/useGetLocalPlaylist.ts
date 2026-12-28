@@ -41,6 +41,7 @@ export function useGetLocalPlaylist(playlistId?: string) {
     staleTime: CACHE_CONFIG.staleTime,
     gcTime: CACHE_CONFIG.gcTime,
     enabled: !!playlistId,
+    refetchOnMount: "always",
     networkMode: "always",
   });
 

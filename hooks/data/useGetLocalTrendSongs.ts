@@ -46,6 +46,7 @@ export function useGetLocalTrendSongs(
     },
     staleTime: CACHE_CONFIG.staleTime,
     gcTime: CACHE_CONFIG.gcTime,
+    refetchOnMount: "always",
     networkMode: "always",
   });
 }

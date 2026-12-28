@@ -11,9 +11,21 @@ import {
 } from "@/lib/db/batchUtils";
 import { CACHED_QUERIES, SUPABASE_TABLES } from "@/constants";
 import { queryKeys } from "@/constants/queryKeys";
-import { runQuery } from "@/lib/utils/supabaseQuery";
+import {
+  fetchAllRows,
+  throwIfSyncAborted,
+} from "@/lib/utils/fetchAllRows";
 import { mapPlaylistToRow } from "@/lib/db/playlistMapper";
 import { useSyncBase } from "./useSyncBase";
+
+interface RemotePlaylistSongRow {
+  id: string;
+  playlist_id: string;
+  song_id: string;
+  created_at: string;
+}
+
+const PLAYLIST_ID_FILTER_CHUNK_SIZE = 50;
 
 /**
  * Supabase からプレイリストデータを取得し、ローカル SQLite に同期するフック
@@ -23,25 +35,25 @@ import { useSyncBase } from "./useSyncBase";
 export function useSyncPlaylists(userId?: string) {
   return useSyncBase({
     queryKey: [CACHED_QUERIES.playlists, "sync", userId],
-    queryFn: async () => {
+    queryFn: async (signal) => {
       if (!userId) {
         return { synced: 0, skipped: true };
       }
 
-      const remotePlaylists = await runQuery(
-        async () =>
+      const remotePlaylists = await fetchAllRows(
+        (from, to) =>
           supabase
             .from(SUPABASE_TABLES.playlists)
-            .select("*, playlist_songs(*)")
-            .eq("user_id", userId),
-        { purpose: "read" },
+            .select("*")
+            .eq("user_id", userId)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        { signal },
       );
 
-      if (!remotePlaylists) {
-        return { synced: 0, skipped: true };
-      }
-
       if (remotePlaylists.length === 0) {
+        throwIfSyncAborted(signal);
         db.transaction((tx) => {
           const existingPlaylists = tx
             .select({ id: playlists.id })
@@ -66,27 +78,34 @@ export function useSyncPlaylists(userId?: string) {
 
       const playlistsToInsert = remotePlaylists.map(mapPlaylistToRow);
       const remotePlaylistIds = remotePlaylists.map((p) => p.id);
-      const allSongsToInsert: {
-        id: string;
-        playlistId: string;
-        songId: string;
-        addedAt: string;
-      }[] = [];
-      const validPlaylistSongIds: string[] = [];
-
-      for (const playlist of remotePlaylists) {
-        const remoteSongs = playlist.playlist_songs || [];
-        for (const song of remoteSongs) {
-          allSongsToInsert.push({
-            id: song.id,
-            playlistId: song.playlist_id,
-            songId: song.song_id,
-            addedAt: song.created_at,
-          });
-          validPlaylistSongIds.push(song.id);
-        }
+      const remotePlaylistSongs: RemotePlaylistSongRow[] = [];
+      for (const playlistIdChunk of chunkArray(
+        remotePlaylistIds,
+        PLAYLIST_ID_FILTER_CHUNK_SIZE,
+      )) {
+        const rows = await fetchAllRows<RemotePlaylistSongRow>(
+          (from, to) =>
+            supabase
+              .from(SUPABASE_TABLES.playlistSongs)
+              .select("id, playlist_id, song_id, created_at")
+              .in("playlist_id", playlistIdChunk)
+              .order("playlist_id", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, to),
+          { signal },
+        );
+        remotePlaylistSongs.push(...rows);
       }
 
+      const allSongsToInsert = remotePlaylistSongs.map((song) => ({
+        id: song.id,
+        playlistId: song.playlist_id,
+        songId: song.song_id,
+        addedAt: song.created_at,
+      }));
+      const validPlaylistSongIds = remotePlaylistSongs.map((song) => song.id);
+
+      throwIfSyncAborted(signal);
       db.transaction((tx) => {
         const existingPlaylists = tx
           .select({ id: playlists.id })

@@ -36,6 +36,8 @@ export interface QueueState {
   songMap: Record<string, Song>;
   lastProcessedTrackId: string | null;
   currentSongId: string | null;
+  /** 現在の再生位置。ネイティブの同期 getter をレンダー中に呼ばないため JS 側で保持する */
+  activeIndex: number | null;
   context: PlayContext;
 }
 

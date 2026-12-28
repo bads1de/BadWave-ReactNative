@@ -1,6 +1,6 @@
 import React from "react";
 import { renderHook, act } from "@testing-library/react-native";
-import { SyncProvider, useSync } from "@/providers/SyncProvider";
+import { SyncProvider, useSync, didSyncSucceed } from "@/providers/SyncProvider";
 import { storage } from "@/lib/storage/mmkv-storage";
 import { useAuth } from "@/providers/AuthProvider";
 import { useNetworkStatus } from "@/hooks/common/useNetworkStatus";
@@ -382,6 +382,162 @@ describe("SyncProvider", () => {
         SYNC_STORAGE_KEY,
         expect.any(String),
       );
+    });
+
+    it("refetch が fulfilled でも error/skipped を返す場合は失敗として扱いクールダウンを保存しない", async () => {
+      expect(
+        didSyncSucceed({
+          status: "fulfilled",
+          value: { status: "error", isError: true, error: new Error("fail") },
+        }),
+      ).toBe(false);
+      expect(
+        didSyncSucceed({
+          status: "fulfilled",
+          value: { status: "success", data: { synced: 0, skipped: true } },
+        }),
+      ).toBe(false);
+      expect(
+        didSyncSucceed({
+          status: "fulfilled",
+          value: { status: "success", data: { synced: 1 } },
+        }),
+      ).toBe(true);
+      expect(
+        didSyncSucceed({
+          status: "fulfilled",
+          value: { status: "pending", isSuccess: false },
+        }),
+      ).toBe(false);
+      expect(
+        didSyncSucceed({
+          status: "fulfilled",
+          value: { status: "success", isSuccess: false },
+        }),
+      ).toBe(false);
+      expect(
+        didSyncSucceed({
+          status: "fulfilled",
+          value: { status: "success", fetchStatus: "paused" },
+        }),
+      ).toBe(false);
+    });
+
+    it("初回自動同期で core の refetch が error を返した場合はクールダウンを保存しない", async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date("2026-12-20T12:00:00.000Z"));
+      (storage.getString as jest.Mock).mockReturnValue(null);
+
+      const failedCore = jest.fn().mockResolvedValue({
+        status: "error",
+        isError: true,
+        error: new Error("sync failed"),
+      });
+      const okSecondary = jest.fn().mockResolvedValue({
+        status: "success",
+        isSuccess: true,
+        data: { synced: 1 },
+      });
+      (useSyncSongs as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: failedCore,
+      });
+      (useSyncLikedSongs as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: okSecondary,
+      });
+      (useSyncPlaylists as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: okSecondary,
+      });
+      (useSyncTrendSongs as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: okSecondary,
+      });
+      (useSyncRecommendations as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: okSecondary,
+      });
+      (useSyncSpotlights as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: okSecondary,
+      });
+
+      renderHook(() => useSync(), { wrapper });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(3100);
+      });
+
+      expect(okSecondary).toHaveBeenCalled();
+      expect(storage.set).not.toHaveBeenCalledWith(
+        SYNC_STORAGE_KEY,
+        expect.any(String),
+      );
+    });
+
+    it("手動 triggerSync は予約済みの周辺自動同期タイマーをキャンセルし重複実行しない", async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date("2026-12-20T12:00:00.000Z"));
+      (storage.getString as jest.Mock).mockReturnValue(null);
+
+      const mockCore = jest.fn().mockResolvedValue(undefined);
+      const mockSecondary = jest.fn().mockResolvedValue(undefined);
+      (useSyncSongs as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: mockCore,
+      });
+      (useSyncLikedSongs as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: mockCore,
+      });
+      (useSyncPlaylists as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: mockCore,
+      });
+      (useSyncTrendSongs as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: mockSecondary,
+      });
+      (useSyncRecommendations as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: mockSecondary,
+      });
+      (useSyncSpotlights as jest.Mock).mockReturnValue({
+        isSyncing: false,
+        syncError: null,
+        triggerSync: mockSecondary,
+      });
+
+      const { result } = renderHook(() => useSync(), { wrapper });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(mockSecondary).not.toHaveBeenCalled();
+
+      let manualPromise!: Promise<void>;
+      act(() => {
+        manualPromise = (
+          result.current.triggerSync as unknown as () => Promise<void>
+        )();
+      });
+      expect(mockSecondary).toHaveBeenCalledTimes(3);
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(4000);
+        await manualPromise;
+      });
+      expect(mockSecondary).toHaveBeenCalledTimes(3);
     });
 
     it("同期中でないアイドル状態が 15 秒続いたときのみ VACUUM; / PRAGMA optimize; を 1 回実行する", async () => {

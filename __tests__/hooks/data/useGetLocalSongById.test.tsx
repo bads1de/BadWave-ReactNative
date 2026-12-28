@@ -2,6 +2,7 @@ import { renderHook, waitFor } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { useGetLocalSongById } from "@/hooks/data/useGetLocalSongById";
+import { CACHED_QUERIES } from "@/constants";
 import { db } from "@/lib/db/client";
 
 // モック
@@ -86,6 +87,25 @@ describe("useGetLocalSongById", () => {
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.data).toBeNull();
+  });
+
+  it("グローバル refetchOnMount:false でも再マウント時に SQLite の最新キャッシュを取得する", async () => {
+    setupMockChain([]);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { refetchOnMount: false, retry: false } },
+    });
+    queryClient.setQueryData(
+      [CACHED_QUERIES.song, "local", "new-song"],
+      null,
+    );
+
+    renderHook(() => useGetLocalSongById("new-song"), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    });
+
+    await waitFor(() => expect(db.select).toHaveBeenCalled());
   });
 
   it("songId がない場合は undefined を返し、クエリを実行しない", async () => {

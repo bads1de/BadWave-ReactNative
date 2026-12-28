@@ -8,7 +8,10 @@ import {
   yieldToEventLoop,
 } from "@/lib/db/batchUtils";
 import { CACHED_QUERIES, SUPABASE_TABLES } from "@/constants";
-import { runQuery } from "@/lib/utils/supabaseQuery";
+import {
+  fetchAllRows,
+  throwIfSyncAborted,
+} from "@/lib/utils/fetchAllRows";
 import { mapSongToRow } from "@/lib/utils/songMapper";
 import { useSyncBase } from "./useSyncBase";
 
@@ -19,15 +22,17 @@ import { useSyncBase } from "./useSyncBase";
 export function useSyncSongs() {
   return useSyncBase({
     queryKey: [CACHED_QUERIES.songs, "sync"],
-    queryFn: async () => {
-      // Supabase から全楽曲を取得（リトライ付き）
-      const remoteSongs = await runQuery(
-        async () =>
+    queryFn: async (signal) => {
+      // Supabase から全楽曲をページ取得（max-rows 制限対応・リトライ付き）
+      const remoteSongs = await fetchAllRows(
+        (from, to) =>
           supabase
             .from(SUPABASE_TABLES.songs)
             .select("*")
-            .order("created_at", { ascending: false }),
-        { purpose: "read" },
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        { signal },
       );
 
       if (!remoteSongs) {
@@ -43,6 +48,7 @@ export function useSyncSongs() {
       const chunks = chunkArray(valuesToInsert, SONG_UPSERT_CHUNK_SIZE);
 
       for (let i = 0; i < chunks.length; i++) {
+        throwIfSyncAborted(signal);
         db.insert(songs)
           .values(chunks[i])
           .onConflictDoUpdate({
@@ -73,6 +79,7 @@ export function useSyncSongs() {
     // 作っていても、songs 同期完了時にまとめて再取得できるよう依存クエリを無効化する
     invalidateQueryKeys: [
       [CACHED_QUERIES.songs, "local"],
+      [CACHED_QUERIES.song, "local"],
       [CACHED_QUERIES.likedSongs],
       [CACHED_QUERIES.playlistSongs],
       [CACHED_QUERIES.trendsSongs],

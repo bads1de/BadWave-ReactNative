@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, memo } from "react";
 import { Text, View, StyleSheet } from "react-native";
 import { Image } from "expo-image";
-import TrackPlayer, {
+import {
   useActiveMediaItem,
   RepeatMode,
   type MediaItem,
@@ -32,6 +32,7 @@ function resolveNextTrackFromQueue(
   // 重複曲IDを含むプレイリストでも正しい再生位置を使うため、一致する場合は activeIndex を優先する
   const currentIndex =
     activeIndexHint !== null &&
+    Number.isInteger(activeIndexHint) &&
     activeIndexHint >= 0 &&
     activeIndexHint < queue.length &&
     queue[activeIndexHint]?.mediaId === activeMediaId
@@ -72,29 +73,24 @@ function NextSong() {
   const activeTrack = useActiveMediaItem();
   const activeMediaId = activeTrack?.mediaId ?? null;
   const queue = useQueueStore((state) => state.queue);
+  const activeIndex = useQueueStore((state) => state.activeIndex);
   const colors = useThemeStore((state) => state.colors);
 
   // Zustandから直接最小限の状態を購読
   const repeatMode = useAudioStore((state) => state.repeatMode);
   const shuffle = useAudioStore((state) => state.shuffle);
 
-  const nextSong = useMemo(() => {
-    let activeIndexHint: number | null = null;
-    if (activeMediaId && queue.length > 0) {
-      try {
-        activeIndexHint = TrackPlayer.getActiveMediaItemIndex();
-      } catch {
-        activeIndexHint = null;
-      }
-    }
-    return resolveNextTrackFromQueue(
-      queue,
-      activeMediaId,
-      activeIndexHint,
-      repeatMode,
-      shuffle,
-    );
-  }, [queue, activeMediaId, repeatMode, shuffle]);
+  const nextSong = useMemo(
+    () =>
+      resolveNextTrackFromQueue(
+        queue,
+        activeMediaId,
+        activeIndex,
+        repeatMode,
+        shuffle,
+      ),
+    [queue, activeMediaId, activeIndex, repeatMode, shuffle],
+  );
 
   const nextArtworkUri =
     typeof nextSong?.artworkUrl === "string" ? nextSong.artworkUrl : undefined;
