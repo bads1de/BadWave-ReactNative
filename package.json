@@ -8,9 +8,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "test": "node scripts/run-jest.js",
-    "lint": "expo lint",
-    "preandroid": "node scripts/apply-rntp-player-ready-patch.js --check",
-    "postinstall": "node scripts/apply-rntp-player-ready-patch.js"
+    "lint": "expo lint"
   },
   "expo": {
     "install": {
@@ -35,7 +33,7 @@
     "@react-native-community/netinfo": "12.0.1",
     "@react-native-community/slider": "5.2.0",
     "@react-native-google-signin/google-signin": "^13.2.0",
-    "@rntp/player": "5.7.0",
+    "@rntp/player": "5.14.0",
     "@shopify/flash-list": "^2.3.2",
     "@supabase/supabase-js": "^2.48.1",
     "@tanstack/query-sync-storage-persister": "^5.66.0",

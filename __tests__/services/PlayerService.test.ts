@@ -6,8 +6,6 @@ import {
   setupPlayer,
   ensurePlayerSetup,
   registerPlaybackService,
-  waitForNativePlayerReady,
-  NATIVE_PLAYER_READY_EVENT,
   __resetPlaybackService,
 } from "@/services/PlayerService";
 
@@ -85,27 +83,14 @@ describe("PlayerService", () => {
       });
     });
 
-    it("Android ではネイティブ ready 通知まで setCommands を保留し、通知後に完了する", async () => {
+    it("Android でもネイティブ ready イベントを待たずに setCommands まで完了する（@rntp/player 5.14 はコマンドをネイティブ側でキューイングする）", async () => {
       (Platform as { OS: string }).OS = "android";
-      let readyHandler: (() => void) | undefined;
-      (TrackPlayer.addEventListener as jest.Mock).mockImplementation(
-        (event, handler) => {
-          if (event === NATIVE_PLAYER_READY_EVENT) {
-            readyHandler = handler;
-          }
-          return { remove: jest.fn() };
-        },
-      );
 
-      const setupPromise = setupPlayer();
+      await expect(setupPlayer()).resolves.toBe(true);
 
       expect(TrackPlayer.setupPlayer).toHaveBeenCalledTimes(1);
-      expect(TrackPlayer.setCommands).not.toHaveBeenCalled();
-      expect(readyHandler).toBeDefined();
-
-      readyHandler!();
-      await expect(setupPromise).resolves.toBe(true);
       expect(TrackPlayer.setCommands).toHaveBeenCalledTimes(1);
+      expect(TrackPlayer.addEventListener).not.toHaveBeenCalled();
     });
 
     it("setVideoCacheSizeAsync が reject しても setupPlayer() は成功する", async () => {
@@ -214,49 +199,6 @@ describe("PlayerService", () => {
       await expect(ensurePlayerSetup()).resolves.toBe(true);
       expect(TrackPlayer.setupPlayer).toHaveBeenCalledTimes(2);
       errSpy.mockRestore();
-    });
-  });
-
-  describe("waitForNativePlayerReady", () => {
-    it("Android では専用 ready イベントを受け取るまで待機し、受信後に true で解決する", async () => {
-      (Platform as { OS: string }).OS = "android";
-      let readyHandler: (() => void) | undefined;
-      const remove = jest.fn();
-      (TrackPlayer.addEventListener as jest.Mock).mockImplementation(
-        (event, handler) => {
-          if (event === NATIVE_PLAYER_READY_EVENT) {
-            readyHandler = handler;
-          }
-          return { remove };
-        },
-      );
-
-      let resolved: boolean | undefined;
-      const readyPromise = waitForNativePlayerReady(1000).then((ready) => {
-        resolved = ready;
-      });
-      await Promise.resolve();
-      expect(resolved).toBeUndefined();
-      expect(readyHandler).toBeDefined();
-
-      readyHandler!();
-      await readyPromise;
-      expect(resolved).toBe(true);
-      expect(remove).toHaveBeenCalledTimes(1);
-    });
-
-    it("イベントを受信できない場合はタイムアウトで false を返し、リスナーを解放する", async () => {
-      jest.useFakeTimers();
-      (Platform as { OS: string }).OS = "android";
-      const remove = jest.fn();
-      (TrackPlayer.addEventListener as jest.Mock).mockReturnValue({ remove });
-
-      const readyPromise = waitForNativePlayerReady(1000);
-      jest.advanceTimersByTime(1000);
-
-      await expect(readyPromise).resolves.toBe(false);
-      expect(remove).toHaveBeenCalledTimes(1);
-      jest.useRealTimers();
     });
   });
 

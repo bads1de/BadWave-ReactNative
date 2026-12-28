@@ -72,7 +72,6 @@ export const Event = {
   PlaybackError: "event.playback-error",
   PlaybackQueueEnded: "playback-queue-ended",
   QueueChanged: "event.queue-changed",
-  PlayerReady: "event.player-ready",
   MediaItemTransition: "event.media-item-transition",
   PlaybackProgressUpdated: "event.playback-progress-updated",
 } as const;
