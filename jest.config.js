@@ -8,7 +8,12 @@ module.exports = {
     "^@/(.*)$": "<rootDir>/$1",
   },
   testEnvironment: "jsdom",
-  testPathIgnorePatterns: ["/node_modules/", "/android/", "/ios/"],
+  testPathIgnorePatterns: [
+    "/node_modules/",
+    "/android/",
+    "/ios/",
+    "<rootDir>/__tests__/helpers/",
+  ],
   collectCoverageFrom: [
     "**/*.{js,jsx,ts,tsx}",
     "!**/node_modules/**",

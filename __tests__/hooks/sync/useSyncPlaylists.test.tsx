@@ -8,7 +8,7 @@ import {
   PLAYLIST_UPSERT_CHUNK_SIZE,
   PLAYLIST_SONG_UPSERT_CHUNK_SIZE,
 } from "@/lib/db/batchUtils";
-import { createPaginatedResult } from "@/test-utils/supabasePaginationMock";
+import { createPaginatedResult } from "@/__tests__/helpers/supabasePaginationMock";
 
 jest.mock("drizzle-orm", () => {
   const actual = jest.requireActual("drizzle-orm");

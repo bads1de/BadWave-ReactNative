@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { useSyncSpotlights } from "@/hooks/sync/useSyncSpotlights";
 import { CACHED_QUERIES } from "@/constants";
-import { createPaginatedResult } from "@/test-utils/supabasePaginationMock";
+import { createPaginatedResult } from "@/__tests__/helpers/supabasePaginationMock";
 
 // モック
 jest.mock("@/lib/supabase", () => ({

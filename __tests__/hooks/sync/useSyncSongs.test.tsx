@@ -2,7 +2,7 @@ import { renderHook, waitFor, act } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { useSyncSongs } from "@/hooks/sync/useSyncSongs";
-import { createPaginatedResult } from "@/test-utils/supabasePaginationMock";
+import { createPaginatedResult } from "@/__tests__/helpers/supabasePaginationMock";
 
 
 // モック
