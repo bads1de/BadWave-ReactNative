@@ -428,6 +428,28 @@ describe("useMutatePlaylist", () => {
           expect(playlists?.[0].is_public).toBe(false);
         });
       });
+
+      it("playlists キャッシュ未取得状態から失敗した場合は空配列を残さず削除する", async () => {
+        togglePublicPlaylist.mockRejectedValue(new Error("Network error"));
+
+        const { result } = renderHook(() => useMutatePlaylist("u1"), {
+          wrapper: createWrapper(),
+        });
+
+        await act(async () => {
+          result.current.togglePublic.mutate({
+            playlistId: "p1",
+            isPublic: true,
+          });
+        });
+
+        await waitFor(() => {
+          expect(result.current.togglePublic.isError).toBe(true);
+        });
+        expect(
+          queryClient.getQueryData([CACHED_QUERIES.playlists, "user", "u1"]),
+        ).toBeUndefined();
+      });
     });
 
     describe("rename", () => {

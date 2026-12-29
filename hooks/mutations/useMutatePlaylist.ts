@@ -101,21 +101,22 @@ export function useMutatePlaylist(userId?: string) {
       });
     },
     onError: (_error, { playlistId }, context) => {
-      if (context?.previousPlaylists) {
+      if (!context) return;
+      if (context.previousPlaylists !== undefined) {
         queryClient.setQueryData(playlistsKey, context.previousPlaylists);
+      } else {
+        queryClient.removeQueries({ queryKey: playlistsKey, exact: true });
       }
-      if (context) {
-        if (context.previousPlaylist !== undefined) {
-          queryClient.setQueryData(
-            queryKeys.playlistById(playlistId),
-            context.previousPlaylist,
-          );
-        } else {
-          queryClient.removeQueries({
-            queryKey: queryKeys.playlistById(playlistId),
-            exact: true,
-          });
-        }
+      if (context.previousPlaylist !== undefined) {
+        queryClient.setQueryData(
+          queryKeys.playlistById(playlistId),
+          context.previousPlaylist,
+        );
+      } else {
+        queryClient.removeQueries({
+          queryKey: queryKeys.playlistById(playlistId),
+          exact: true,
+        });
       }
     },
   });
@@ -178,21 +179,22 @@ export function useMutatePlaylist(userId?: string) {
       }
     },
     onError: (_error, { playlistId }, context) => {
-      if (context?.previousPlaylists) {
+      if (!context) return;
+      if (context.previousPlaylists !== undefined) {
         queryClient.setQueryData(playlistsKey, context.previousPlaylists);
+      } else {
+        queryClient.removeQueries({ queryKey: playlistsKey, exact: true });
       }
-      if (context) {
-        if (context.previousPlaylist !== undefined) {
-          queryClient.setQueryData(
-            queryKeys.playlistById(playlistId),
-            context.previousPlaylist,
-          );
-        } else {
-          queryClient.removeQueries({
-            queryKey: queryKeys.playlistById(playlistId),
-            exact: true,
-          });
-        }
+      if (context.previousPlaylist !== undefined) {
+        queryClient.setQueryData(
+          queryKeys.playlistById(playlistId),
+          context.previousPlaylist,
+        );
+      } else {
+        queryClient.removeQueries({
+          queryKey: queryKeys.playlistById(playlistId),
+          exact: true,
+        });
       }
     },
   });
@@ -261,21 +263,22 @@ export function useMutatePlaylist(userId?: string) {
       }
     },
     onError: (_error, { playlistId }, context) => {
-      if (context?.previousPlaylists) {
+      if (!context) return;
+      if (context.previousPlaylists !== undefined) {
         queryClient.setQueryData(playlistsKey, context.previousPlaylists);
+      } else {
+        queryClient.removeQueries({ queryKey: playlistsKey, exact: true });
       }
-      if (context) {
-        if (context.previousPlaylist !== undefined) {
-          queryClient.setQueryData(
-            queryKeys.playlistById(playlistId),
-            context.previousPlaylist,
-          );
-        } else {
-          queryClient.removeQueries({
-            queryKey: queryKeys.playlistById(playlistId),
-            exact: true,
-          });
-        }
+      if (context.previousPlaylist !== undefined) {
+        queryClient.setQueryData(
+          queryKeys.playlistById(playlistId),
+          context.previousPlaylist,
+        );
+      } else {
+        queryClient.removeQueries({
+          queryKey: queryKeys.playlistById(playlistId),
+          exact: true,
+        });
       }
     },
   });

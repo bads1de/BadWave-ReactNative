@@ -63,8 +63,11 @@ export function useCreatePlaylist(userId?: string) {
       });
     },
     onError: (_error, _variables, context) => {
-      if (context?.previousPlaylists) {
+      if (!context) return;
+      if (context.previousPlaylists !== undefined) {
         queryClient.setQueryData(playlistsKey, context.previousPlaylists);
+      } else {
+        queryClient.removeQueries({ queryKey: playlistsKey, exact: true });
       }
     },
   });

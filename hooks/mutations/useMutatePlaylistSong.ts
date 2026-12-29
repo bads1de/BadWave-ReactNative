@@ -45,7 +45,12 @@ export function useMutatePlaylistSong(userId?: string) {
     playlistId: string,
     previousSongs: Song[] | undefined
   ) => {
-    queryClient.setQueryData(playlistSongsKey(playlistId), previousSongs);
+    const key = playlistSongsKey(playlistId);
+    if (previousSongs !== undefined) {
+      queryClient.setQueryData(key, previousSongs);
+    } else {
+      queryClient.removeQueries({ queryKey: key, exact: true });
+    }
   };
 
   /** 成功時に関連クエリを無効化する */
@@ -125,7 +130,7 @@ export function useMutatePlaylistSong(userId?: string) {
       }
     },
     onError: (error, variables, context) => {
-      if (context?.previousSongs) {
+      if (context) {
         rollbackSongs(variables.playlistId, context.previousSongs);
       }
       console.error(PLAYLIST_ERRORS.ADD_SONG_FAILED, error);
@@ -164,7 +169,7 @@ export function useMutatePlaylistSong(userId?: string) {
       invalidateRelatedQueries(variables.playlistId, variables.songId);
     },
     onError: (error, variables, context) => {
-      if (context?.previousSongs) {
+      if (context) {
         rollbackSongs(variables.playlistId, context.previousSongs);
       }
       console.error(PLAYLIST_ERRORS.REMOVE_SONG_FAILED, error);

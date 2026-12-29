@@ -264,6 +264,30 @@ describe("useMutatePlaylistSong - Optimistic Update", () => {
         expect(cachedSongs?.[0].id).toBe("song-1");
       });
     });
+
+    it("removeSong でキャッシュ未取得状態から失敗した場合は空配列を残さず削除する", async () => {
+      withSupabaseRetry.mockImplementation(async () => {
+        throw new Error("Error");
+      });
+
+      const { result } = renderHook(() => useMutatePlaylistSong("user-1"), {
+        wrapper: createWrapper(),
+      });
+
+      await act(async () => {
+        result.current.removeSong.mutate({
+          songId: "song-1",
+          playlistId: "playlist-1",
+        });
+      });
+
+      await waitFor(() => {
+        expect(result.current.removeSong.isError).toBe(true);
+      });
+      expect(
+        queryClient.getQueryData([CACHED_QUERIES.playlistSongs, "playlist-1"]),
+      ).toBeUndefined();
+    });
   });
 });
 

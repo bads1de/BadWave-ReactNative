@@ -326,5 +326,33 @@ describe("useCreatePlaylist", () => {
         expect(playlists?.[0].id).toBe("existing-1");
       });
     });
+
+    it("キャッシュ未取得状態から失敗した場合は temp_* のゴーストを残さずクエリを削除する", async () => {
+      const userId = "user-123";
+      const playlistsKey = [CACHED_QUERIES.playlists, "user", userId];
+
+      const mockSingle = jest.fn().mockResolvedValue({
+        data: null,
+        error: { message: "Internal Server Error" },
+      });
+      const mockSelect = jest.fn().mockReturnValue({ single: mockSingle });
+      const mockInsertSupabase = jest
+        .fn()
+        .mockReturnValue({ select: mockSelect });
+      _supabase.from.mockReturnValue({ insert: mockInsertSupabase });
+
+      const { result } = renderHook(() => useCreatePlaylist(userId), {
+        wrapper: createWrapper(),
+      });
+
+      await act(async () => {
+        result.current.mutate({ title: "Ghost Playlist" });
+      });
+
+      await waitFor(() => {
+        expect(result.current.isError).toBe(true);
+      });
+      expect(queryClient.getQueryData(playlistsKey)).toBeUndefined();
+    });
   });
 });
